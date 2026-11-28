@@ -49,16 +49,17 @@ export class AutoModService {
     if (!config.wordFilter?.enabled || !config.wordFilter.words.length) return false;
 
     const content = message.content.toLowerCase();
-    const hasBlockedWord = config.wordFilter.words.some(word => 
+    const matchedWord = config.wordFilter.words.find(word =>
       content.includes(word.toLowerCase()),
     );
 
-    if (hasBlockedWord) {
+    if (matchedWord) {
       return this.takeAction(
-        message, 
-        config.wordFilter.action, 
+        message,
+        config.wordFilter.action,
         'Blocked word detected',
         config.wordFilter.muteDuration,
+        matchedWord,
       );
     }
 
@@ -120,6 +121,7 @@ export class AutoModService {
     action: string,
     reason: string,
     muteDuration?: number,
+    trigger?: string, // mod-log only; kept out of the user-facing reason
   ): Promise<boolean> {
     if (action !== 'delete' && action !== 'warn' && action !== 'mute') {
       logger.warn(`[AutoMod] Skipping unsupported action "${action}" for guild ${message.guild?.id ?? 'unknown'}`);
@@ -154,7 +156,7 @@ export class AutoModService {
       }
 
       // Log the action
-      await this.logAutoModAction(message, action, reason);
+      await this.logAutoModAction(message, action, reason, trigger);
       return true;
     } catch (error) {
       logger.error('AutoMod action failed:', error);
@@ -167,6 +169,7 @@ export class AutoModService {
     message: Message,
     action: string,
     reason: string,
+    trigger?: string,
   ): Promise<void> {
     const config = await this.client.db.getGuildConfig(message.guild!.id);
     if (!config?.moderation?.modLogChannelId) return;
@@ -184,9 +187,10 @@ export class AutoModService {
         { name: 'Channel', value: message.channel.toString(), inline: true },
         { name: 'Action', value: action, inline: true },
         { name: 'Reason', value: reason },
-        { name: 'Message Content', value: message.content.substring(0, 1000) || 'N/A' },
       )
+      .setDescription(`**Message Content**\n${message.content.substring(0, 4000) || 'N/A'}`)
       .setTimestamp();
+    if (trigger) embed.addFields({ name: 'Triggered By', value: `\`${trigger.replace(/`/g, "'")}\`` });
 
     await channel.send({ embeds: [embed] });
   }

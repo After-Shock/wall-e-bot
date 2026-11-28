@@ -49,7 +49,7 @@ const buildFixture = (config: AutoModConfig, content = 'hello') => {
 
   // These are intentionally narrow Discord/client fakes: no live API or DB calls.
   const service = new AutoModService(client as never);
-  return { service, message, deleteMessage, warn, timeout, incrementSpamTracker };
+  return { service, message, deleteMessage, warn, timeout, incrementSpamTracker, client, guild };
 };
 
 describe('AutoModService', () => {
@@ -184,5 +184,19 @@ describe('AutoModService', () => {
       15 * 60 * 1000,
       '[AutoMod] Blocked word detected',
     );
+  });
+
+  it('logs the matched word and message content to the mod log channel', async () => {
+    const config = baseConfig();
+    config.wordFilter = { enabled: true, words: ['other', 'BadWord'], action: 'delete' };
+    const fixture = buildFixture(config, 'this has a badword in it');
+    const send = jest.fn<(payload: any) => Promise<void>>().mockResolvedValue(undefined);
+    fixture.guild.channels.cache.set('log-1', { send } as never);
+    fixture.client.db.getGuildConfig.mockResolvedValue({ moderation: { modLogChannelId: 'log-1' } });
+
+    await expect(fixture.service.handleMessage(fixture.message as never)).resolves.toBe(true);
+    const embed = send.mock.calls[0][0].embeds[0].toJSON();
+    expect(embed.description).toContain('this has a badword in it');
+    expect(embed.fields).toContainEqual({ name: 'Triggered By', value: '`BadWord`' });
   });
 });
