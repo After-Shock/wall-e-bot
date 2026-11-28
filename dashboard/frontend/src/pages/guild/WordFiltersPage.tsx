@@ -8,6 +8,8 @@ import ErrorAlert from '../../components/ErrorAlert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from 'sonner';
 
 export default function WordFiltersPage() {
   const { guildId } = useParams<{ guildId: string }>();
@@ -67,13 +69,18 @@ export default function WordFiltersPage() {
   };
 
   const addWord = () => {
-    if (!newWord.trim()) return;
+    // Pasted lists: one entry per comma or line. Backend caps entries at 100 chars.
+    const entries = newWord.split(/[,\n]/).map(w => w.trim()).filter(Boolean);
+    const tooLong = entries.filter(w => w.length > 100);
+    if (tooLong.length) {
+      toast.error(`Entries must be 100 characters or less: "${tooLong[0].slice(0, 30)}…"`);
+      return;
+    }
     const currentWords = localConfig.wordFilter.words || [];
-    if (currentWords.includes(newWord.trim())) return; // Prevent duplicates
+    const added = [...new Set(entries)].filter(w => !currentWords.includes(w));
+    if (!added.length) return;
 
-    updateWordFilter({
-      words: [...currentWords, newWord.trim()]
-    });
+    updateWordFilter({ words: [...currentWords, ...added] });
     setNewWord('');
   };
 
@@ -212,13 +219,15 @@ export default function WordFiltersPage() {
           <div className="card">
             <h3 className="font-semibold mb-4">Add Filtered Word</h3>
             <div className="flex gap-2">
-              <Input
-                type="text"
+              <Textarea
+                rows={2}
                 value={newWord}
                 onChange={e => setNewWord(e.target.value)}
-                onKeyPress={e => e.key === 'Enter' && addWord()}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addWord(); }
+                }}
                 className="flex-1"
-                placeholder="Enter a word or phrase to filter..."
+                placeholder="Enter words or phrases, separated by commas or new lines..."
               />
               <Button
                 onClick={addWord}
@@ -230,7 +239,7 @@ export default function WordFiltersPage() {
               </Button>
             </div>
             <p className="text-xs text-discord-light mt-2">
-              Press Enter or click Add Word to add to the filter list
+              Press Enter or click Add Word. Paste a list separated by commas or new lines (Shift+Enter for a new line). Max 100 characters per entry.
             </p>
           </div>
 
