@@ -80,14 +80,14 @@ export async function updateConfigSection<T = unknown>(
     // PostgreSQL's JSONB || operator preserves omitted top-level section fields.
     const result = await db.query<{ updated_section: T }>(
       `INSERT INTO guild_configs (guild_id, config, updated_at)
-       VALUES ($1, jsonb_build_object($2, $3), NOW())
+       VALUES ($1, jsonb_build_object($2::text, $3::jsonb), NOW())
        ON CONFLICT (guild_id)
        DO UPDATE SET
-         config = COALESCE(guild_configs.config, '{}'::jsonb) || jsonb_build_object($2,
-           COALESCE(guild_configs.config -> $2, '{}'::jsonb) || $3
+         config = COALESCE(guild_configs.config, '{}'::jsonb) || jsonb_build_object($2::text,
+           COALESCE(guild_configs.config -> $2::text, '{}'::jsonb) || $3::jsonb
          ),
          updated_at = NOW()
-       RETURNING config -> $2 AS updated_section`,
+       RETURNING config -> $2::text AS updated_section`,
       [guildId, section, JSON.stringify(data)],
     );
 

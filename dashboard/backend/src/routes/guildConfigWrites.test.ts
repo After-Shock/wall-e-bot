@@ -201,7 +201,7 @@ test('automod section PATCH accepts supported edits and rejects retired options'
     imageScanning: { enabled: true }, linkSafety: { enabled: true }, raidProtection: { enabled: true },
   };
   t.mock.method(db, 'query', async (sql: string, params?: any[]) => {
-    if (sql.includes('RETURNING config -> $2 AS updated_section')) {
+    if (sql.includes('AS updated_section')) {
       return { rows: [{ updated_section: { ...storedAutomod, ...JSON.parse(params![2]) } }] } as any;
     }
     return { rows: [] } as any;
@@ -286,7 +286,7 @@ test('section PATCH returns the authoritative section and rejects incomplete nes
     levelUpMessage: 'Great!', roleRewards: [], ignoredChannels: [], ignoredRoles: [], xpMultipliers: [],
   };
   t.mock.method(db, 'query', async (sql: string, params?: any[]) => {
-    if (sql.includes('RETURNING config -> $2 AS updated_section')) {
+    if (sql.includes('AS updated_section')) {
       leveling = { ...leveling, ...JSON.parse(params![2]) };
       return { rows: [{ updated_section: leveling }] } as any;
     }
