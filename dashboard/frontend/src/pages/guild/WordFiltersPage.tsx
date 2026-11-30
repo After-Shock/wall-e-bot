@@ -102,6 +102,7 @@ export default function WordFiltersPage() {
         capsFilter: localConfig.capsFilter,
         ignoredChannels: localConfig.ignoredChannels,
         ignoredRoles: localConfig.ignoredRoles,
+        exemptStaff: localConfig.exemptStaff,
       });
     } catch (err) {
       console.error('Failed to save config:', err);
@@ -158,6 +159,21 @@ export default function WordFiltersPage() {
             </p>
           </div>
           <Switch checked={localConfig.wordFilter.enabled} onCheckedChange={() => updateWordFilter({ enabled: !localConfig.wordFilter.enabled })} />
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-semibold">Exempt Mods &amp; Admins</h3>
+            <p className="text-sm text-discord-light">
+              Skip all AutoMod filters for members with Manage Messages or Administrator
+            </p>
+          </div>
+          <Switch
+            checked={!!localConfig.exemptStaff}
+            onCheckedChange={() => setLocalConfig(prev => prev ? { ...prev, exemptStaff: !prev.exemptStaff } : null)}
+          />
         </div>
       </div>
 

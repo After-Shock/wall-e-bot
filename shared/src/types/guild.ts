@@ -83,6 +83,8 @@ export interface AutoModConfig {
   // Ignored channels/roles
   ignoredChannels: string[];
   ignoredRoles: string[];
+  /** Skip members with Manage Messages (Administrator implies it). */
+  exemptStaff?: boolean;
 }
 
 export interface LevelingConfig {

@@ -1814,7 +1814,7 @@ guildsRouter.post(
           }
           if (sourceConfig.automod && typeof sourceConfig.automod === 'object') {
             selectedConfig.automod = Object.fromEntries(
-              ['enabled', 'antiSpam', 'wordFilter', 'linkFilter', 'capsFilter', 'ignoredChannels', 'ignoredRoles']
+              ['enabled', 'antiSpam', 'wordFilter', 'linkFilter', 'capsFilter', 'ignoredChannels', 'ignoredRoles', 'exemptStaff']
                 .filter(key => Object.prototype.hasOwnProperty.call(sourceConfig.automod, key))
                 .map(key => [key, sourceConfig.automod[key]]),
             );

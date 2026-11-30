@@ -81,6 +81,7 @@ export default function SpamProtectionPage() {
         capsFilter: localConfig.capsFilter,
         ignoredChannels: localConfig.ignoredChannels,
         ignoredRoles: localConfig.ignoredRoles,
+        exemptStaff: localConfig.exemptStaff,
       });
     } catch (err) {
       console.error('Failed to save config:', err);

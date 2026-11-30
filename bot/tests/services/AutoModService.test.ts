@@ -57,6 +57,21 @@ describe('AutoModService', () => {
     jest.clearAllMocks();
   });
 
+  it.each([
+    [true, true, false],   // exempt on, staff → skipped
+    [true, false, true],   // exempt on, regular member → filtered
+    [false, true, true],   // exempt off, staff → filtered
+  ])('exemptStaff=%s isStaff=%s → filtered=%s', async (exemptStaff, isStaff, filtered) => {
+    const config = baseConfig();
+    config.exemptStaff = exemptStaff;
+    config.wordFilter = { enabled: true, words: ['badword'], action: 'delete' };
+    const { service, message, deleteMessage } = buildFixture(config, 'badword');
+    (message.member as Record<string, unknown>).permissions = { has: () => isStaff };
+
+    await expect(service.handleMessage(message as never)).resolves.toBe(filtered);
+    expect(deleteMessage).toHaveBeenCalledTimes(filtered ? 1 : 0);
+  });
+
   it('skips anti-spam for edits but still filters words', async () => {
     const config = baseConfig();
     config.antiSpam = { enabled: true, maxMessages: 1, interval: 10, action: 'warn' };

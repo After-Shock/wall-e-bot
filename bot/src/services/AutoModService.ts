@@ -1,4 +1,4 @@
-import { Message, GuildMember, TextChannel, EmbedBuilder } from 'discord.js';
+import { Message, GuildMember, TextChannel, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import type { WallEClient } from '../structures/Client.js';
 import { COLORS, normalizeHostname, type AutoModConfig } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
@@ -23,6 +23,8 @@ export class AutoModService {
       message.member!.roles.cache.has(roleId),
     );
     if (hasIgnoredRole) return false;
+    // Administrator passes this check too (discord.js treats admin as all permissions).
+    if (config.exemptStaff && message.member.permissions.has(PermissionFlagsBits.ManageMessages)) return false;
 
     // A message receives at most one action. Order is spam, words, links, caps.
     if (!isEdit && await this.checkSpam(message, config)) return true;

@@ -148,6 +148,7 @@ export const AutoModConfigSchema = z.object({
   // Ignored channels/roles
   ignoredChannels: z.array(discordId).max(100),
   ignoredRoles: z.array(discordId).max(100),
+  exemptStaff: z.boolean(),
 }).partial().strict();
 
 /**
