@@ -57,6 +57,16 @@ describe('AutoModService', () => {
     jest.clearAllMocks();
   });
 
+  it('runs the word filter even when the unexposed master flag is false', async () => {
+    const config = baseConfig();
+    config.enabled = false;
+    config.wordFilter = { enabled: true, words: ['Badword'], action: 'delete' };
+    const { service, message, deleteMessage } = buildFixture(config, 'a BADWORD here');
+
+    await expect(service.handleMessage(message as never)).resolves.toBe(true);
+    expect(deleteMessage).toHaveBeenCalled();
+  });
+
   it.each([
     ['exact host', 'https://example.com/path'],
     ['subdomain', 'https://docs.example.com/path'],

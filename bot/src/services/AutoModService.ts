@@ -11,7 +11,9 @@ export class AutoModService {
     if (!message.member) return false;
 
     const config = await this.getAutoModConfig(message.guild.id);
-    if (!config?.enabled) return false;
+    // No master switch check: the dashboard never exposes automod.enabled, so each
+    // filter's own `enabled` flag is the only gate.
+    if (!config) return false;
 
     // Check if user/channel is ignored
     if (config.ignoredChannels?.includes(message.channel.id)) return false;
