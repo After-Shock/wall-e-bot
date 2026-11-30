@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { AutoModConfig } from '@wall-e/shared';
 import { AutoModService } from '../../src/services/AutoModService.js';
 import { logger } from '../../src/utils/logger.js';
+import { WORD_FILTER_TIPS, pickWordFilterTip } from '../../src/utils/wordFilterTips.js';
 
 const warnLog = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
@@ -70,6 +71,33 @@ describe('AutoModService', () => {
 
     await expect(service.handleMessage(message as never)).resolves.toBe(filtered);
     expect(deleteMessage).toHaveBeenCalledTimes(filtered ? 1 : 0);
+  });
+
+  it('adds a supportive tip with the rules channel to word-filter warn DMs only', async () => {
+    const config = baseConfig();
+    config.wordFilter = { enabled: true, words: ['badword'], action: 'warn' };
+    config.capsFilter = { enabled: true, threshold: 50, minLength: 5, action: 'warn' };
+    const { service, message, warn, guild } = buildFixture(config, 'badword');
+    (guild as Record<string, unknown>).rulesChannelId = '1487846575316402348';
+
+    await service.handleMessage(message as never);
+    const note = (warn.mock.calls[0] as unknown[])[4] as string;
+    expect(note).toContain('<#1487846575316402348>');
+    expect(WORD_FILTER_TIPS.some(tip => note.startsWith(tip))).toBe(true);
+
+    warn.mockClear();
+    message.content = 'SHOUTING LOUDLY';
+    await service.handleMessage(message as never);
+    expect((warn.mock.calls[0] as unknown[])[4]).toBeUndefined();
+  });
+
+  it('every tip plus rules line fits a Discord embed field', () => {
+    expect(WORD_FILTER_TIPS.length).toBeGreaterThanOrEqual(10);
+    for (let i = 0; i < WORD_FILTER_TIPS.length; i++) {
+      const note = pickWordFilterTip('1487846575316402348', () => i / WORD_FILTER_TIPS.length);
+      expect(note.length).toBeLessThanOrEqual(1024);
+    }
+    expect(pickWordFilterTip(null)).not.toContain('<#');
   });
 
   it('skips anti-spam for edits but still filters words', async () => {
@@ -219,6 +247,7 @@ describe('AutoModService', () => {
       muted.message.guild.members.me,
       15 * 60 * 1000,
       '[AutoMod] Blocked word detected',
+      expect.stringMatching(/\S/), // supportive DM tip
     );
   });
 

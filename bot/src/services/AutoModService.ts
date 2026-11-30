@@ -2,6 +2,7 @@ import { Message, GuildMember, TextChannel, EmbedBuilder, PermissionFlagsBits } 
 import type { WallEClient } from '../structures/Client.js';
 import { COLORS, normalizeHostname, type AutoModConfig } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
+import { pickWordFilterTip } from '../utils/wordFilterTips.js';
 
 export class AutoModService {
   constructor(private client: WallEClient) {}
@@ -137,6 +138,9 @@ export class AutoModService {
       return false;
     }
 
+    // Only word-filter hits (they carry a trigger) get the supportive tip in the DM.
+    const dmNote = trigger ? pickWordFilterTip(message.guild?.rulesChannelId) : undefined;
+
     try {
       // Always try to delete the message first
       if (action === 'delete' || action === 'warn' || action === 'mute') {
@@ -149,6 +153,7 @@ export class AutoModService {
           message.member!,
           message.guild!.members.me!,
           `[AutoMod] ${reason}`,
+          dmNote,
         );
       } else if (action === 'mute') {
         await this.client.moderation.timeout(
@@ -157,6 +162,7 @@ export class AutoModService {
           message.guild!.members.me!,
           muteDuration! * 60 * 1000, // Convert minutes to ms
           `[AutoMod] ${reason}`,
+          dmNote,
         );
       }
 

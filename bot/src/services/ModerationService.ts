@@ -18,6 +18,7 @@ export class ModerationService {
     target: GuildMember | User,
     moderator: GuildMember,
     reason: string,
+    dmNote?: string, // extra DM-only text (e.g. AutoMod word-filter tip)
   ): Promise<{ success: boolean; warningCount: number; error?: string }> {
     try {
       const warningCount = await this.client.db.addWarning(
@@ -59,12 +60,15 @@ export class ModerationService {
           const dmEmbed = new EmbedBuilder()
             .setColor(COLORS.WARNING)
             .setTitle(`⚠️ Warning in ${guild.name}`)
-            .setDescription('You have been warned by a moderator.')
+            .setDescription(moderator.id === guild.members.me?.id
+              ? 'You have been warned by AutoMod.'
+              : 'You have been warned by a moderator.')
             .addFields(
               { name: 'Reason', value: reason },
               { name: 'Total Warnings', value: warningCount.toString() },
             )
             .setTimestamp();
+          if (dmNote) dmEmbed.addFields({ name: '💬 A thought', value: dmNote.slice(0, 1024) });
 
           await target.send({ embeds: [dmEmbed] });
         } catch {
@@ -191,6 +195,7 @@ export class ModerationService {
     moderator: GuildMember,
     duration: number, // milliseconds
     reason: string,
+    dmNote?: string, // extra DM-only text (e.g. AutoMod word-filter tip)
   ): Promise<{ success: boolean; error?: string }> {
     if (!target.moderatable) {
       return { success: false, error: 'Cannot timeout this user' };
@@ -210,6 +215,7 @@ export class ModerationService {
               { name: 'Duration', value: formatDuration(duration) },
             )
             .setTimestamp();
+          if (dmNote) dmEmbed.addFields({ name: '💬 A thought', value: dmNote.slice(0, 1024) });
 
           await target.send({ embeds: [dmEmbed] });
         } catch {
