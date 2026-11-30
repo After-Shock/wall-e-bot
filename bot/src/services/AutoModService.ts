@@ -6,7 +6,8 @@ import { logger } from '../utils/logger.js';
 export class AutoModService {
   constructor(private client: WallEClient) {}
 
-  async handleMessage(message: Message): Promise<boolean> {
+  /** `isEdit` skips anti-spam: an edit is not a new message. */
+  async handleMessage(message: Message, { isEdit = false } = {}): Promise<boolean> {
     if (!message.guild || message.author.bot) return false;
     if (!message.member) return false;
 
@@ -24,7 +25,7 @@ export class AutoModService {
     if (hasIgnoredRole) return false;
 
     // A message receives at most one action. Order is spam, words, links, caps.
-    if (await this.checkSpam(message, config)) return true;
+    if (!isEdit && await this.checkSpam(message, config)) return true;
     if (await this.checkWordFilter(message, config)) return true;
     if (await this.checkLinkFilter(message, config)) return true;
     return this.checkCapsFilter(message, config);

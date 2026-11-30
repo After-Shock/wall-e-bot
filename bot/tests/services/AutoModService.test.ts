@@ -57,6 +57,17 @@ describe('AutoModService', () => {
     jest.clearAllMocks();
   });
 
+  it('skips anti-spam for edits but still filters words', async () => {
+    const config = baseConfig();
+    config.antiSpam = { enabled: true, maxMessages: 1, interval: 10, action: 'warn' };
+    config.wordFilter = { enabled: true, words: ['badword'], action: 'delete' };
+    const { service, message, deleteMessage, incrementSpamTracker } = buildFixture(config, 'edited badword');
+
+    await expect(service.handleMessage(message as never, { isEdit: true })).resolves.toBe(true);
+    expect(incrementSpamTracker).not.toHaveBeenCalled();
+    expect(deleteMessage).toHaveBeenCalled();
+  });
+
   it('runs the word filter even when the unexposed master flag is false', async () => {
     const config = baseConfig();
     config.enabled = false;
