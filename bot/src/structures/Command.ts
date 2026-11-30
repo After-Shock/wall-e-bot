@@ -3,6 +3,7 @@ import type {
   SlashCommandSubcommandsOnlyBuilder,
   SlashCommandOptionsOnlyBuilder,
   ChatInputCommandInteraction,
+  AutocompleteInteraction,
   PermissionResolvable,
 } from 'discord.js';
 import type { WallEClient } from './Client.js';
@@ -21,4 +22,5 @@ export interface Command {
   guildOnly?: boolean;
   category?: string; // commands/<folder>, set by the loader
   execute: (client: WallEClient, interaction: ChatInputCommandInteraction) => Promise<void>;
+  autocomplete?: (client: WallEClient, interaction: AutocompleteInteraction) => Promise<void>;
 }

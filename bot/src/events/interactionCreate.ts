@@ -159,6 +159,15 @@ export default {
     // Handle Slash Commands
     // =========================================================================
 
+    if (interaction.isAutocomplete()) {
+      const handler = client.commands.get(interaction.commandName)?.autocomplete;
+      if (handler) {
+        await handler(client, interaction).catch(error =>
+          logger.error(`Autocomplete failed for /${interaction.commandName}:`, error));
+      }
+      return;
+    }
+
     if (!interaction.isChatInputCommand()) return;
 
     const command = client.commands.get(interaction.commandName);
