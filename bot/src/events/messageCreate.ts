@@ -357,8 +357,9 @@ export default {
       const automodTriggered = await client.automod.handleMessage(message);
       if (automodTriggered) return;
 
-      // Handle leveling
-      await client.leveling.handleMessage(message);
+      // Leveling is non-critical: its failures must not block custom commands below.
+      await client.leveling.handleMessage(message).catch(error =>
+        logger.error(`Leveling failed (guild ${message.guildId} msg ${message.id}):`, error));
 
       // Handle custom commands (guild only)
       if (message.guild && message.channel.isTextBased() && 'send' in message.channel) {

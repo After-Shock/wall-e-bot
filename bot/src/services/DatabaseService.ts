@@ -213,14 +213,16 @@ export class DatabaseService {
    */
   async addXp(guildId: string, userId: string, xp: number): Promise<{ newXp: number; newLevel: number; leveledUp: boolean }> {
     return this.transaction(async (client) => {
+      // $3 feeds both xp (integer) and total_xp (bigint): without the explicit cast
+      // Postgres fails with "inconsistent types deduced for parameter $3".
       // Use UPSERT with row locking to prevent race conditions
       // The ON CONFLICT ... DO UPDATE with RETURNING is atomic
       const result = await client.query(
         `INSERT INTO guild_members (guild_id, user_id, xp, level, total_xp, message_count, last_xp_gain, joined_at)
-         VALUES ($1, $2, $3, 0, $3, 1, NOW(), NOW())
+         VALUES ($1, $2, $3::int, 0, $3::int, 1, NOW(), NOW())
          ON CONFLICT (guild_id, user_id) DO UPDATE SET
-           xp = guild_members.xp + $3,
-           total_xp = guild_members.total_xp + $3,
+           xp = guild_members.xp + $3::int,
+           total_xp = guild_members.total_xp + $3::int,
            message_count = guild_members.message_count + 1,
            last_xp_gain = NOW(),
            joined_at = COALESCE(guild_members.joined_at, NOW())
