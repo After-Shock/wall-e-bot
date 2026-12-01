@@ -84,14 +84,8 @@ export default function LinkProtectionPage() {
     if (!localConfig || localConfigIssue) return;
     try {
       await update({
-        enabled: localConfig.enabled,
-        antiSpam: localConfig.antiSpam,
-        wordFilter: localConfig.wordFilter,
+        // Only fields this page edits; the API keeps the rest (e.g. the word list).
         linkFilter: localConfig.linkFilter,
-        capsFilter: localConfig.capsFilter,
-        ignoredChannels: localConfig.ignoredChannels,
-        ignoredRoles: localConfig.ignoredRoles,
-        exemptStaff: localConfig.exemptStaff,
       });
     } catch (err) {
       console.error('Failed to save config:', err);

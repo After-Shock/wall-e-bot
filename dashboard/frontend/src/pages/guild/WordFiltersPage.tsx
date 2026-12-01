@@ -94,16 +94,18 @@ export default function WordFiltersPage() {
     if (!localConfig || invalidMuteDuration) return;
 
     try {
+      // Send the word list as changes since load so the server merges them into the
+      // current list; words added meanwhile (e.g. via /wordfilter) aren't lost.
+      const loaded = data?.wordFilter?.words ?? [];
+      const current = localConfig.wordFilter.words ?? [];
       await update({
-        enabled: localConfig.enabled,
-        antiSpam: localConfig.antiSpam,
         wordFilter: localConfig.wordFilter,
-        linkFilter: localConfig.linkFilter,
-        capsFilter: localConfig.capsFilter,
-        ignoredChannels: localConfig.ignoredChannels,
-        ignoredRoles: localConfig.ignoredRoles,
         exemptStaff: localConfig.exemptStaff,
-      });
+        wordChanges: {
+          add: current.filter(w => !loaded.includes(w)),
+          remove: loaded.filter(w => !current.includes(w)),
+        },
+      } as Partial<AutoModConfig>);
     } catch (err) {
       console.error('Failed to save config:', err);
     }

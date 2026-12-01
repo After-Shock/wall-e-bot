@@ -28,6 +28,14 @@ const allowedHostname = z.string().max(255).transform((value, context) => {
   return normalized;
 });
 
+export const MAX_FILTER_WORDS = 1000;
+const filterWord = z.string().min(1).max(100);
+/** Dashboard word-list edits, merged server-side (see updateAutomodWithWordChanges). */
+export const WordChangesSchema = z.object({
+  add: z.array(filterWord).max(MAX_FILTER_WORDS),
+  remove: z.array(z.string().max(100)).max(MAX_FILTER_WORDS),
+}).strict();
+
 const positiveMuteDuration = z.number().int().min(1).max(10080).optional();
 
 const requireMuteDuration = (
@@ -125,7 +133,7 @@ export const AutoModConfigSchema = z.object({
   // Word filter
   wordFilter: z.object({
     enabled: z.boolean(),
-    words: z.array(z.string().min(1).max(100)).max(1000), // Max 1000 filtered words
+    words: z.array(filterWord).max(MAX_FILTER_WORDS),
     action: z.enum(['delete', 'warn', 'mute']),
     muteDuration: positiveMuteDuration,
   }).superRefine(requireMuteDuration),

@@ -375,6 +375,7 @@ async function handlePatchConfigSection(
   res: Response,
   section: string,
   schema: z.ZodTypeAny,
+  save: (guildId: string, section: string, data: any) => Promise<unknown> = guildConfigService.updateConfigSection,
 ) {
   const { guildId } = req.params;
   const updates = req.body;
@@ -393,11 +394,7 @@ async function handlePatchConfigSection(
     }
 
     // Update the config section
-    const updated = await guildConfigService.updateConfigSection(
-      guildId,
-      section,
-      validationResult.data,
-    );
+    const updated = await save(guildId, section, validationResult.data);
 
     const cacheInvalidated = await invalidateGuildConfigCache(guildId);
     res.json(withCacheWarning({
@@ -405,6 +402,10 @@ async function handlePatchConfigSection(
       data: updated,
     }, cacheInvalidated));
   } catch (error) {
+    if ((error as { status?: number }).status === 400) {
+      res.status(400).json({ error: 'Validation failed', message: (error as Error).message });
+      return;
+    }
     logger.error(`Error updating ${section} config:`, { guildId, error });
     res.status(500).json({ error: `Failed to update ${section} configuration` });
   }
@@ -591,11 +592,26 @@ guildsRouter.patch(
   requireGuildAccess,
   rateLimitByGuild({ max: 10, windowSeconds: 60 }),
   asyncHandler(async (req, res) => {
+    // Optional wordChanges: merge into the stored word list instead of replacing it.
+    const { wordChanges, ...updates } = req.body ?? {};
+    if (wordChanges === undefined) {
+      await handlePatchConfigSection(req, res, 'automod', validationService.AutoModConfigSchema);
+      return;
+    }
+    const changes = validationService.WordChangesSchema.safeParse(wordChanges);
+    if (!changes.success) {
+      res.status(400).json({ error: 'Validation failed', message: 'Invalid wordChanges', details: changes.error.errors });
+      return;
+    }
+    req.body = updates;
     await handlePatchConfigSection(
       req,
       res,
       'automod',
       validationService.AutoModConfigSchema,
+      (guildId, _section, data) => guildConfigService.updateAutomodWithWordChanges(
+        guildId, data, changes.data, validationService.MAX_FILTER_WORDS,
+      ),
     );
   }),
 );

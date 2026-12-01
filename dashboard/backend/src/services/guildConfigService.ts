@@ -75,10 +75,11 @@ export async function updateConfigSection<T = unknown>(
   guildId: string,
   section: string,
   data: Partial<T>,
+  executor: Pick<typeof db, 'query'> = db, // pass a transaction client to join its transaction
 ): Promise<T> {
   try {
     // PostgreSQL's JSONB || operator preserves omitted top-level section fields.
-    const result = await db.query<{ updated_section: T }>(
+    const result = await executor.query<{ updated_section: T }>(
       `INSERT INTO guild_configs (guild_id, config, updated_at)
        VALUES ($1, jsonb_build_object($2::text, $3::jsonb), NOW())
        ON CONFLICT (guild_id)
@@ -95,6 +96,62 @@ export async function updateConfigSection<T = unknown>(
   } catch (error) {
     logger.error('Error updating guild config section:', { guildId, section, error });
     throw error;
+  }
+}
+
+export interface WordChanges { add: string[]; remove: string[] }
+
+/** Apply add/remove to a word list; case-insensitive, keeps existing order and casing. */
+export function mergeWords(current: string[], { add, remove }: WordChanges): string[] {
+  const removed = new Set(remove.map(w => w.toLowerCase()));
+  const result = current.filter(w => !removed.has(w.toLowerCase()));
+  const have = new Set(result.map(w => w.toLowerCase()));
+  for (const word of add) {
+    if (!have.has(word.toLowerCase())) {
+      have.add(word.toLowerCase());
+      result.push(word);
+    }
+  }
+  return result;
+}
+
+/**
+ * Save an automod update whose word list is expressed as changes, merged into the
+ * list currently in the DB under a row lock. Words added elsewhere (e.g. /wordfilter)
+ * since the dashboard loaded are kept instead of overwritten.
+ */
+export async function updateAutomodWithWordChanges(
+  guildId: string,
+  data: Record<string, any>,
+  changes: WordChanges,
+  maxWords: number,
+): Promise<unknown> {
+  const conn = await db.connect();
+  try {
+    await conn.query('BEGIN');
+    const row = await conn.query(
+      `SELECT config -> 'automod' -> 'wordFilter' AS word_filter FROM guild_configs WHERE guild_id = $1 FOR UPDATE`,
+      [guildId],
+    );
+    const stored = row.rows[0]?.word_filter ?? { enabled: false, words: [], action: 'delete' };
+    const words = mergeWords(Array.isArray(stored.words) ? stored.words : [], changes);
+    if (words.length > maxWords) {
+      await conn.query('ROLLBACK');
+      throw Object.assign(new Error(`Word list would exceed ${maxWords} words`), { status: 400 });
+    }
+    const updated = await updateConfigSection(
+      guildId,
+      'automod',
+      { ...data, wordFilter: { ...(data.wordFilter ?? stored), words } },
+      conn,
+    );
+    await conn.query('COMMIT');
+    return updated;
+  } catch (error) {
+    await conn.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    conn.release();
   }
 }
 

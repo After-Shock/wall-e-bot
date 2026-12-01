@@ -74,14 +74,10 @@ export default function SpamProtectionPage() {
     if (!localConfig || localConfigIssue) return;
     try {
       await update({
-        enabled: localConfig.enabled,
+        // Only fields this page edits; the API keeps the rest (e.g. the word list).
         antiSpam: localConfig.antiSpam,
-        wordFilter: localConfig.wordFilter,
-        linkFilter: localConfig.linkFilter,
-        capsFilter: localConfig.capsFilter,
         ignoredChannels: localConfig.ignoredChannels,
         ignoredRoles: localConfig.ignoredRoles,
-        exemptStaff: localConfig.exemptStaff,
       });
     } catch (err) {
       console.error('Failed to save config:', err);
