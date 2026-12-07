@@ -7,7 +7,7 @@
  * Endpoints:
  * - GET /health - Basic health check (always returns 200 if server is running)
  * - GET /health/ready - Readiness check (verifies database and Redis)
- * - GET /health/live - Liveness check (basic process health)
+ * - GET /health/detailed - Process internals (bot-owner only)
  * 
  * @module routes/health
  */
@@ -42,20 +42,6 @@ router.get('/', (req: Request, res: Response) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
-  });
-});
-
-/**
- * GET /health/live
- * 
- * Liveness probe - indicates the process is running.
- * Kubernetes uses this to know when to restart the container.
- */
-router.get('/live', (req: Request, res: Response) => {
-  res.status(200).json({
-    status: 'alive',
-    pid: process.pid,
-    memory: process.memoryUsage(),
   });
 });
 

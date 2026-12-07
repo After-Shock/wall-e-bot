@@ -7,7 +7,6 @@ import {
   ButtonBuilder,
   ButtonStyle,
   StringSelectMenuBuilder,
-  ComponentType,
 } from 'discord.js';
 import type { Command } from '../../structures/Command.js';
 import { successEmbed, errorEmbed } from '../../utils/embeds.js';
@@ -40,7 +39,6 @@ const command: Command = {
             .addChoices(
               { name: 'Buttons', value: 'buttons' },
               { name: 'Dropdown Menu', value: 'dropdown' },
-              { name: 'Reactions', value: 'reactions' },
             )))
     .addSubcommand(sub =>
       sub.setName('add')
@@ -210,9 +208,6 @@ const command: Command = {
 
             const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
             await message.edit({ components: [row] });
-          } else {
-            // Add reaction
-            await message.react(emoji);
           }
         }
 

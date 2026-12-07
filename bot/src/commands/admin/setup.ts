@@ -70,29 +70,14 @@ const command: Command = {
       config = {
         guildId: interaction.guild!.id,
         prefix: '!',
-        language: 'en',
-        timezone: 'UTC',
-        premium: false,
-        modules: {
-          moderation: true,
-          automod: false,
-          leveling: false,
-          welcome: false,
-          logging: false,
-          reactionRoles: true,
-          customCommands: true,
-        },
         moderation: {
           warnThresholds: { kick: 3, ban: 5 },
-          autoDeleteModCommands: false,
           dmOnAction: true,
         },
         automod: {
-          enabled: false,
           antiSpam: { enabled: false, maxMessages: 5, interval: 5, action: 'warn' },
           wordFilter: { enabled: false, words: [], action: 'delete' },
           linkFilter: { enabled: false, allowedDomains: [], action: 'delete' },
-          capsFilter: { enabled: false, threshold: 70, minLength: 10, action: 'delete' },
           ignoredChannels: [],
           ignoredRoles: [],
         },
@@ -113,25 +98,6 @@ const command: Command = {
           dmEnabled: false,
           leaveEnabled: false,
         },
-        logging: {
-          enabled: false,
-          events: {
-            messageDelete: true,
-            messageEdit: true,
-            memberJoin: true,
-            memberLeave: true,
-            memberBan: true,
-            memberUnban: true,
-            roleCreate: false,
-            roleDelete: false,
-            channelCreate: false,
-            channelDelete: false,
-            voiceStateUpdate: false,
-            nicknameChange: false,
-            usernameChange: false,
-          },
-          ignoredChannels: [],
-        },
       };
     } else {
       config.guildId = interaction.guild!.id;
@@ -142,7 +108,6 @@ const command: Command = {
         const channel = interaction.options.getChannel('channel', true);
         const message = interaction.options.getString('message') || config.welcome.message;
 
-        config.modules.welcome = true;
         config.welcome.enabled = true;
         config.welcome.channelId = channel.id;
         config.welcome.message = message;
@@ -160,8 +125,6 @@ const command: Command = {
         const channel = interaction.options.getChannel('channel', true);
 
         config.moderation.modLogChannelId = channel.id;
-        config.logging.enabled = true;
-        config.logging.channelId = channel.id;
 
         await client.db.upsertGuildConfig(config);
         await client.cache.invalidateGuildConfig(interaction.guild!.id);
@@ -176,7 +139,6 @@ const command: Command = {
         const enabled = interaction.options.getBoolean('enabled', true);
         const channel = interaction.options.getChannel('channel');
 
-        config.modules.leveling = enabled;
         config.leveling.enabled = enabled;
         if (channel) {
           config.leveling.levelUpChannel = channel.id;
@@ -210,11 +172,9 @@ const command: Command = {
           .setTitle('⚙️ Server Configuration')
           .addFields(
             { name: '📝 Prefix', value: config.prefix, inline: true },
-            { name: '🌐 Language', value: config.language, inline: true },
-            { name: '⭐ Premium', value: config.premium ? 'Yes' : 'No', inline: true },
-            { name: '📦 Modules', value: Object.entries(config.modules).map(([k, v]) => `${v ? '✅' : '❌'} ${k}`).join('\n') },
-            { name: '👋 Welcome Channel', value: config.welcome.channelId ? `<#${config.welcome.channelId}>` : 'Not set', inline: true },
-            { name: '📋 Mod Log Channel', value: config.moderation.modLogChannelId ? `<#${config.moderation.modLogChannelId}>` : 'Not set', inline: true },
+            { name: '👋 Welcome', value: config.welcome?.enabled ? (config.welcome.channelId ? `<#${config.welcome.channelId}>` : 'Enabled') : 'Disabled', inline: true },
+            { name: '⭐ Leveling', value: config.leveling?.enabled ? 'Enabled' : 'Disabled', inline: true },
+            { name: '📋 Mod Log Channel', value: config.moderation?.modLogChannelId ? `<#${config.moderation.modLogChannelId}>` : 'Not set', inline: true },
           )
           .setFooter({ text: 'Use /setup <category> to configure settings' });
 

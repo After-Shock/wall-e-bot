@@ -163,28 +163,14 @@ export async function updateAutomodWithWordChanges(
 export async function initializeConfig(guildId: string): Promise<any> {
   const defaultConfig = {
     prefix: '!',
-    language: 'en',
-    timezone: 'UTC',
-    premium: false,
-    modules: {
-      moderation: true,
-      automod: false,
-      leveling: true,
-      welcome: false,
-      logging: false,
-      reactionRoles: false,
-      customCommands: false,
-    },
     moderation: {
       warnThresholds: {
         kick: 3,
         ban: 5,
       },
-      autoDeleteModCommands: false,
       dmOnAction: true,
     },
     automod: {
-      enabled: false,
       antiSpam: {
         enabled: false,
         maxMessages: 5,
@@ -199,12 +185,6 @@ export async function initializeConfig(guildId: string): Promise<any> {
       linkFilter: {
         enabled: false,
         allowedDomains: [],
-        action: 'delete' as const,
-      },
-      capsFilter: {
-        enabled: false,
-        threshold: 70,
-        minLength: 10,
         action: 'delete' as const,
       },
       ignoredChannels: [],
@@ -227,25 +207,6 @@ export async function initializeConfig(guildId: string): Promise<any> {
       dmEnabled: false,
       leaveEnabled: false,
     },
-    logging: {
-      enabled: false,
-      events: {
-        messageDelete: false,
-        messageEdit: false,
-        memberJoin: false,
-        memberLeave: false,
-        memberBan: false,
-        memberUnban: false,
-        roleCreate: false,
-        roleDelete: false,
-        channelCreate: false,
-        channelDelete: false,
-        voiceStateUpdate: false,
-        nicknameChange: false,
-        usernameChange: false,
-      },
-      ignoredChannels: [],
-    },
   };
 
   try {
@@ -265,20 +226,6 @@ export async function initializeConfig(guildId: string): Promise<any> {
     return result.rows[0].config;
   } catch (error) {
     logger.error('Error initializing guild config:', { guildId, error });
-    throw error;
-  }
-}
-
-/**
- * Delete guild configuration (for cleanup)
- * @param guildId - Discord guild ID
- */
-export async function deleteConfig(guildId: string): Promise<void> {
-  try {
-    await db.query('DELETE FROM guild_configs WHERE guild_id = $1', [guildId]);
-    logger.info('Deleted guild config', { guildId });
-  } catch (error) {
-    logger.error('Error deleting guild config:', { guildId, error });
     throw error;
   }
 }

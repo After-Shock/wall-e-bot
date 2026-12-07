@@ -11,7 +11,7 @@ interface Guild {
   name: string;
   icon: string | null;
   owner: boolean;
-  permissions: string;
+  isAdmin: boolean;
   botPresent: boolean;
 }
 
@@ -30,11 +30,7 @@ export default function SyncPage() {
 
   const eligibleSources = guilds?.filter((g) => {
     if (g.id === guildId || !g.botPresent) return false;
-    if (g.owner) return true;
-    const perms = BigInt(g.permissions);
-    const MANAGE_GUILD = BigInt(0x20);
-    const ADMINISTRATOR = BigInt(0x8);
-    return (perms & MANAGE_GUILD) === MANAGE_GUILD || (perms & ADMINISTRATOR) === ADMINISTRATOR;
+    return g.owner || g.isAdmin;
   }) ?? [];
 
   const sourceGuild = guilds?.find(g => g.id === selectedSourceId);

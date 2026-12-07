@@ -79,7 +79,6 @@ Build the frontend production image, including its TypeScript pass, and render e
 docker build -f docker/Dockerfile.frontend -t wall-e-frontend:test .
 docker compose --env-file .env -f docker/docker-compose.dev.yml config --quiet
 docker compose --env-file .env -f docker/docker-compose.yml config --quiet
-docker compose --env-file .env -f docker/docker-compose.saltbox.yml config --quiet
 ```
 
 These commands validate configuration and images only. Deployment steps and the required migrate-before-replacement order live in [README.md](../README.md#production-compose-deployment).

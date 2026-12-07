@@ -3,9 +3,17 @@ import { z } from 'zod';
 import Handlebars from 'handlebars';
 import { isSafeCustomCommandRegex } from '@wall-e/shared';
 import { db } from '../db/index.js';
-import { requireAuth, requireGuildAccess } from '../middleware/auth.js';
+import { redis } from '../redis.js';
+import { requireAuth, requireGuildAccess, type AuthenticatedRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logger } from '../utils/logger.js';
+import { withTimeout } from '../utils/withTimeout.js';
+
+function invalidateCustomCommandsCache(guildId: string): Promise<void> {
+  return withTimeout(redis.del(`guild:${guildId}:customcommands:message`), 1000)
+    .then(() => undefined)
+    .catch(() => undefined);
+}
 
 export const customCommandsRouter = Router({ mergeParams: true });
 
@@ -143,11 +151,12 @@ customCommandsRouter.post('/', asyncHandler(async (req, res) => {
       d.interval_cron ?? null, d.interval_channel_id ?? null,
       d.reaction_message_id ?? null, d.reaction_channel_id ?? null,
       d.reaction_emoji ?? null, d.reaction_type ?? null,
-      (req as { user?: { discord_id?: string } }).user?.discord_id ?? 'dashboard',
+      (req as AuthenticatedRequest).user?.id ?? 'dashboard',
       d.reply_moderation, d.reply_log_channel_id || null, d.reply_dm_failed_notice || null,
       d.reply_escalation, d.reply_escalation_channel_id || null, d.aliases,
     ],
   );
+  await invalidateCustomCommandsCache(guildId);
   logger.info(`Custom command created: ${d.name} (${d.trigger_type}) in ${guildId}`);
   res.status(201).json(result.rows[0]);
 }));
@@ -201,6 +210,7 @@ customCommandsRouter.patch('/:commandId', asyncHandler(async (req, res) => {
     [commandId, guildId, ...values],
   );
   if (result.rows.length === 0) { res.status(404).json({ error: 'Command not found' }); return; }
+  await invalidateCustomCommandsCache(guildId);
   res.json(result.rows[0]);
 }));
 
@@ -212,6 +222,7 @@ customCommandsRouter.delete('/:commandId', asyncHandler(async (req, res) => {
     [commandId, guildId],
   );
   if (result.rows.length === 0) { res.status(404).json({ error: 'Command not found' }); return; }
+  await invalidateCustomCommandsCache(guildId);
   logger.info(`Custom command deleted: ${result.rows[0].name} in ${guildId}`);
   res.json({ success: true });
 }));

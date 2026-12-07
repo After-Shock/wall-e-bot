@@ -4,7 +4,6 @@ import {
   AutoModConfigSchema,
   GuildConfigSchema,
   LevelingConfigSchema,
-  LoggingConfigSchema,
   ModerationConfigSchema,
 } from './validationService.js';
 
@@ -17,13 +16,14 @@ test('section PATCH rejects an incomplete submitted nested object', () => {
   assert.equal(LevelingConfigSchema.safeParse({ xpPerMessage: { min: 10 } }).success, false);
   assert.equal(ModerationConfigSchema.safeParse({ warnThresholds: { kick: 3 } }).success, false);
   assert.equal(AutoModConfigSchema.safeParse({ antiSpam: { enabled: true } }).success, false);
-  assert.equal(LoggingConfigSchema.safeParse({ events: { memberJoin: true } }).success, false);
 });
 
-test('legacy PATCH accepts partial module flags for atomic merging', () => {
-  const result = GuildConfigSchema.safeParse({ modules: { welcome: true } });
-  assert.equal(result.success, true);
-  if (result.success) assert.deepEqual(result.data, { modules: { welcome: true } });
+test('legacy PATCH accepts supported guild config keys and rejects dead module flags', () => {
+  const valid = GuildConfigSchema.safeParse({ prefix: '?' });
+  assert.equal(valid.success, true);
+  if (valid.success) assert.deepEqual(valid.data, { prefix: '?' });
+  assert.equal(GuildConfigSchema.safeParse({ modules: { welcome: true } }).success, false);
+  assert.equal(GuildConfigSchema.safeParse({ logging: { enabled: true } }).success, false);
 });
 
 test('automod writes reject retired advanced options instead of stripping them', () => {

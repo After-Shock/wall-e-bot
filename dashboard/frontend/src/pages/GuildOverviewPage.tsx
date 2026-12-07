@@ -11,10 +11,8 @@ import {
   Settings,
   Smile,
   Terminal,
-  Activity,
   ArrowRight,
   Hash,
-  Mic,
   Tag,
   Zap,
   Calendar,
@@ -208,20 +206,6 @@ export default function GuildOverviewPage() {
               </div>
             </Link>
           ))}
-        </div>
-      </div>
-
-      {/* Recent Activity */}
-      <div>
-        <h2 className="text-xl font-semibold mb-4">Recent Activity</h2>
-        <div className="card">
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <Activity className="w-12 h-12 text-discord-light mb-3" />
-            <p className="text-discord-light">No recent activity to show</p>
-            <p className="text-sm text-discord-light mt-1">
-              Activity will appear here once the bot is active in your server
-            </p>
-          </div>
         </div>
       </div>
 

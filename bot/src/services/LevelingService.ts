@@ -10,9 +10,7 @@ export class LevelingService {
     if (!message.guild || message.author.bot) return;
 
     const guildConfig = await this.getGuildConfig(message.guild.id);
-    if (!guildConfig?.modules?.leveling) return;
-
-    const levelingConfig = guildConfig.leveling;
+    const levelingConfig = guildConfig?.leveling;
     if (!levelingConfig?.enabled) return;
 
     // Check if channel/role is ignored

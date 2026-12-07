@@ -25,10 +25,6 @@ interface CommandGroup {
   guild_id: string;
   name: string;
   description?: string;
-  allowed_roles: string[];
-  allowed_channels: string[];
-  ignore_roles: string[];
-  ignore_channels: string[];
   position: number;
 }
 
@@ -99,10 +95,6 @@ const emptyCommand = (): Partial<CustomCommand> => ({
 const emptyGroup = (): Partial<CommandGroup> => ({
   name: '',
   description: '',
-  allowed_roles: [],
-  allowed_channels: [],
-  ignore_roles: [],
-  ignore_channels: [],
   position: 0,
 });
 

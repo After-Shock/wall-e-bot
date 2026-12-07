@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import axios from 'axios';
-import { requireAuth, requireGuildAccess, requireBotOwner, AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireGuildAccess, requireBotOwner } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { db } from '../db/index.js';
@@ -17,38 +17,6 @@ function botHeaders() {
   if (!token) throw new Error('Bot token not configured');
   return { Authorization: `Bot ${token}`, 'Content-Type': 'application/json' };
 }
-
-// Get bot info
-botRouter.get('/info', asyncHandler(async (req, res) => {
-  try {
-    // This would typically fetch from the bot via IPC or a shared database
-    res.json({
-      name: 'Wall-E Bot',
-      version: '1.0.0',
-      description: 'A feature-rich Discord bot with moderation, leveling, and more!',
-      inviteUrl: `https://discord.com/api/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&permissions=8&scope=bot%20applications.commands`,
-    });
-  } catch (error) {
-    logger.error('Error fetching bot info:', error);
-    res.status(500).json({ error: 'Failed to fetch bot info' });
-  }
-}));
-
-// Get bot stats
-botRouter.get('/stats', asyncHandler(async (req, res) => {
-  try {
-    // In production, this would query the actual bot stats
-    res.json({
-      guilds: 0,
-      users: 0,
-      commands: 12,
-      uptime: Date.now(),
-    });
-  } catch (error) {
-    logger.error('Error fetching bot stats:', error);
-    res.status(500).json({ error: 'Failed to fetch bot stats' });
-  }
-}));
 
 // Get bot activity status (global)
 botRouter.get('/activity', requireAuth, requireBotOwner, sensitiveBotRouteLimit, asyncHandler(async (req, res) => {

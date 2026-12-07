@@ -39,33 +39,13 @@ export default {
   once: false,
   async execute(client: WallEClient, member: GuildMember) {
     try {
-      // Track join for analytics (fire-and-forget)
-      client.db.pool.query(
-        `INSERT INTO guild_members (guild_id, user_id, joined_at)
-         VALUES ($1, $2, NOW())
-         ON CONFLICT (guild_id, user_id) DO UPDATE SET joined_at = NOW(), left_at = NULL`,
-        [member.guild.id, member.id],
-      ).catch(() => {});
-
-      // Auto roles from the auto_roles table (separate from welcome.autoRole below,
-      // which only fires when the welcome module is on). These apply unconditionally.
+      // Auto roles from the auto_roles table.
       await applyAutoRoles(client, member);
 
       const config = await client.db.getGuildConfig(member.guild.id);
-      if (!config?.modules?.welcome || !config.welcome?.enabled) return;
+      if (!config?.welcome?.enabled) return;
 
       const { welcome } = config;
-
-      // Auto roles
-      if (welcome.autoRole?.length) {
-        for (const roleId of welcome.autoRole) {
-          try {
-            await member.roles.add(roleId);
-          } catch (error) {
-            logger.error(`Failed to add auto role ${roleId}:`, error);
-          }
-        }
-      }
 
       // Welcome message
       if (welcome.channelId) {

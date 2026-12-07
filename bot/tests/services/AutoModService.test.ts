@@ -7,11 +7,9 @@ import { WORD_FILTER_TIPS, pickWordFilterTip } from '../../src/utils/wordFilterT
 const warnLog = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
 
 const baseConfig = (): AutoModConfig => ({
-  enabled: true,
   antiSpam: { enabled: false, maxMessages: 5, interval: 10, action: 'warn' },
   wordFilter: { enabled: false, words: [], action: 'delete' },
   linkFilter: { enabled: false, allowedDomains: [], action: 'delete' },
-  capsFilter: { enabled: false, threshold: 70, minLength: 10, action: 'delete' },
   ignoredChannels: [],
   ignoredRoles: [],
 });
@@ -76,7 +74,7 @@ describe('AutoModService', () => {
   it('adds a supportive tip with the rules channel to word-filter warn DMs only', async () => {
     const config = baseConfig();
     config.wordFilter = { enabled: true, words: ['badword'], action: 'warn' };
-    config.capsFilter = { enabled: true, threshold: 50, minLength: 5, action: 'warn' };
+    config.linkFilter = { enabled: true, allowedDomains: ['example.com'], action: 'warn' };
     const { service, message, warn, guild } = buildFixture(config, 'badword');
     (guild as Record<string, unknown>).rulesChannelId = '1487846575316402348';
 
@@ -86,7 +84,7 @@ describe('AutoModService', () => {
     expect(WORD_FILTER_TIPS.some(tip => note.startsWith(tip))).toBe(true);
 
     warn.mockClear();
-    message.content = 'SHOUTING LOUDLY';
+    message.content = 'check https://evil.test/link';
     await service.handleMessage(message as never);
     expect((warn.mock.calls[0] as unknown[])[4]).toBeUndefined();
   });
@@ -111,11 +109,13 @@ describe('AutoModService', () => {
     expect(deleteMessage).toHaveBeenCalled();
   });
 
-  it('runs the word filter even when the unexposed master flag is false', async () => {
+  it('falls back to Postgres when Redis cache is unavailable', async () => {
     const config = baseConfig();
-    config.enabled = false;
     config.wordFilter = { enabled: true, words: ['Badword'], action: 'delete' };
-    const { service, message, deleteMessage } = buildFixture(config, 'a BADWORD here');
+    const { service, message, deleteMessage, client } = buildFixture(config, 'a BADWORD here');
+    client.cache.getGuildConfig.mockRejectedValueOnce(new Error('Redis down'));
+    client.cache.setGuildConfig.mockRejectedValueOnce(new Error('Redis down'));
+    client.db.getGuildConfig.mockResolvedValue({ automod: config, moderation: {} });
 
     await expect(service.handleMessage(message as never)).resolves.toBe(true);
     expect(deleteMessage).toHaveBeenCalled();

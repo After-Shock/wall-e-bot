@@ -63,7 +63,6 @@ export const WelcomeConfigSchema = z.object({
   embedImage: z.string().url().optional(),
   dmEnabled: z.boolean(),
   dmMessage: z.string().min(1).max(2000).optional(),
-  autoRole: z.array(discordId).max(50).optional(), // Max 50 auto-roles
 
   // Leave messages
   leaveEnabled: z.boolean(),
@@ -105,13 +104,11 @@ export const LevelingConfigSchema = z.object({
  * Moderation Configuration
  */
 export const ModerationConfigSchema = z.object({
-  muteRoleId: optionalDiscordId,
   modLogChannelId: optionalDiscordId,
   warnThresholds: z.object({
     kick: z.number().int().min(1).max(100),
     ban: z.number().int().min(1).max(100),
   }),
-  autoDeleteModCommands: z.boolean(),
   dmOnAction: z.boolean(),
 }).partial();
 
@@ -119,8 +116,6 @@ export const ModerationConfigSchema = z.object({
  * Auto-Moderation Configuration
  */
 export const AutoModConfigSchema = z.object({
-  enabled: z.boolean(),
-
   // Spam detection
   antiSpam: z.object({
     enabled: z.boolean(),
@@ -145,45 +140,11 @@ export const AutoModConfigSchema = z.object({
     action: z.enum(['delete', 'warn']),
   }),
 
-  // Caps detection
-  capsFilter: z.object({
-    enabled: z.boolean(),
-    threshold: z.number().int().min(0).max(100), // percentage
-    minLength: z.number().int().min(1).max(2000),
-    action: z.enum(['delete', 'warn']),
-  }),
-
   // Ignored channels/roles
   ignoredChannels: z.array(discordId).max(100),
   ignoredRoles: z.array(discordId).max(100),
   exemptStaff: z.boolean(),
 }).partial().strict();
-
-/**
- * Logging Configuration
- */
-export const LoggingConfigSchema = z.object({
-  enabled: z.boolean(),
-  channelId: optionalDiscordId,
-
-  events: z.object({
-    messageDelete: z.boolean(),
-    messageEdit: z.boolean(),
-    memberJoin: z.boolean(),
-    memberLeave: z.boolean(),
-    memberBan: z.boolean(),
-    memberUnban: z.boolean(),
-    roleCreate: z.boolean(),
-    roleDelete: z.boolean(),
-    channelCreate: z.boolean(),
-    channelDelete: z.boolean(),
-    voiceStateUpdate: z.boolean(),
-    nicknameChange: z.boolean(),
-    usernameChange: z.boolean(),
-  }),
-
-  ignoredChannels: z.array(discordId).max(100),
-}).partial();
 
 export const ConfigurationSnapshotRequestSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -195,49 +156,12 @@ export const ConfigurationSnapshotRequestSchema = z.object({
  */
 export const GuildConfigSchema = z.object({
   prefix: z.string().min(1).max(10),
-  language: z.string().length(2), // ISO 639-1 codes
-  timezone: z.string().max(50),
-  premium: z.boolean(),
-  premiumUntil: z.string().datetime().optional(),
-
-  modules: z.object({
-    moderation: z.boolean(),
-    automod: z.boolean(),
-    leveling: z.boolean(),
-    welcome: z.boolean(),
-    logging: z.boolean(),
-    reactionRoles: z.boolean(),
-    customCommands: z.boolean(),
-  }).partial().strict(),
 
   moderation: ModerationConfigSchema,
   automod: AutoModConfigSchema,
   leveling: LevelingConfigSchema,
   welcome: WelcomeConfigSchema,
-  logging: LoggingConfigSchema,
 }).partial().strict();
-
-/**
- * Map of config sections to their validation schemas
- */
-export const sectionSchemas: Record<string, z.ZodTypeAny> = {
-  welcome: WelcomeConfigSchema,
-  leveling: LevelingConfigSchema,
-  moderation: ModerationConfigSchema,
-  automod: AutoModConfigSchema,
-  logging: LoggingConfigSchema,
-};
-
-/**
- * Validate data against a schema
- * @param schema - Zod schema to validate against
- * @param data - Data to validate
- * @returns Validated and typed data
- * @throws ZodError if validation fails
- */
-export function validateConfig<T>(schema: z.ZodType<T>, data: any): T {
-  return schema.parse(data);
-}
 
 /**
  * Safely validate data against a schema
@@ -254,13 +178,4 @@ export function safeValidateConfig<T>(
     return { success: true, data: result.data };
   }
   return { success: false, error: result.error };
-}
-
-/**
- * Get validation schema for a config section
- * @param section - Config section name
- * @returns Zod schema or undefined if section not found
- */
-export function getSchemaForSection(section: string): z.ZodTypeAny | undefined {
-  return sectionSchemas[section];
 }

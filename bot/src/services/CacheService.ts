@@ -101,12 +101,6 @@ export class CacheService {
     return current <= limit;
   }
 
-  async getSpamTracker(guildId: string, odiscordId: string): Promise<number> {
-    const key = `spam:${guildId}:${odiscordId}`;
-    const count = await this.redis.get(key);
-    return count ? parseInt(count) : 0;
-  }
-
   async incrementSpamTracker(guildId: string, odiscordId: string, ttl: number): Promise<number> {
     const key = `spam:${guildId}:${odiscordId}`;
     return this.redis.incrWithTtl(key, ttl);

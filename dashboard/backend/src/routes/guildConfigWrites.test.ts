@@ -43,12 +43,11 @@ function installRedisMocks(t: test.TestContext, deletedKeys: string[]) {
   return cache;
 }
 
-test('legacy PATCH merges module flags and preserves existing configuration', async (t) => {
+test('legacy PATCH merges supported keys and preserves existing configuration', async (t) => {
   const deletedKeys: string[] = [];
   const staleCache = installRedisMocks(t, deletedKeys);
   let config: Record<string, any> = {
-    prefix: '?', language: 'fr', timezone: 'Europe/Paris',
-    modules: { welcome: false, leveling: true, moderation: true, starboard: true },
+    prefix: '?',
     welcome: { enabled: true, message: 'Bonjour', embedEnabled: false, dmEnabled: false, leaveEnabled: false },
     leveling: { enabled: true, xpPerMessage: { min: 3, max: 7 }, xpCooldown: 60, levelUpMessage: 'Level!', roleRewards: [], ignoredChannels: [], ignoredRoles: [], xpMultipliers: [] },
     unrelated: { retained: true },
@@ -60,7 +59,7 @@ test('legacy PATCH merges module flags and preserves existing configuration', as
     const updates = JSON.parse(params![1]);
     submittedUpdates = updates;
     if (sql.includes('RETURNING config')) {
-      config = { ...config, ...updates, modules: { ...config.modules, ...(updates.modules ?? {}) } };
+      config = { ...config, ...updates };
       return { rows: [{ config }] } as any;
     }
     config = updates;
@@ -69,16 +68,15 @@ test('legacy PATCH merges module flags and preserves existing configuration', as
 
   const response = await request(buildApp())
     .patch(`/api/guilds/${guildId}`)
-    .send({ modules: { welcome: true } });
+    .send({ prefix: '$' });
 
   assert.equal(response.status, 200);
   assert.deepEqual(response.body, { success: true, data: config });
-  assert.equal(config.prefix, '?');
+  assert.equal(config.prefix, '$');
   assert.equal(config.welcome.message, 'Bonjour');
   assert.deepEqual(config.leveling.xpPerMessage, { min: 3, max: 7 });
   assert.deepEqual(config.unrelated, { retained: true });
-  assert.deepEqual(config.modules, { welcome: true, leveling: true, moderation: true, starboard: true });
-  assert.deepEqual(submittedUpdates, { modules: { welcome: true } });
+  assert.deepEqual(submittedUpdates, { prefix: '$' });
   assert.deepEqual(deletedKeys, [`guild:${guildId}:config`]);
   assert.equal(staleCache.has(`guild:${guildId}:config`), false);
 
@@ -88,12 +86,13 @@ test('legacy PATCH merges module flags and preserves existing configuration', as
   assert.equal(invalid.status, 400);
 });
 
-test('legacy PATCH rejects retired starboard and advanced automod keys', async (t) => {
+test('legacy PATCH rejects retired starboard, logging, modules, and advanced automod keys', async (t) => {
   installRedisMocks(t, []);
 
   for (const body of [
     { starboard: { enabled: true, threshold: 3, emoji: '⭐', selfStar: false, ignoredChannels: [] } },
-    { modules: { starboard: true } },
+    { modules: { welcome: true } },
+    { logging: { enabled: true } },
     { automod: { imageScanning: { enabled: true, scanForNsfw: true, scanForViolence: true, scanForGore: true, action: 'delete', threshold: 90 } } },
     { automod: { linkSafety: { enabled: true, checkPhishing: true, checkMalware: true, checkIpLoggers: true, action: 'delete' } } },
     { automod: { raidProtection: { enabled: true, joinThreshold: 10, accountAgeMinimum: 7, verificationLevel: 'high', action: 'ban' } } },
@@ -120,12 +119,11 @@ const sourceConfig = {
 };
 
 const initialTargetConfig = {
-  prefix: '!', language: 'en', timezone: 'UTC', authToken: 'target-secret',
-  modules: { welcome: false, leveling: true, moderation: true, automod: false, logging: false },
+  prefix: '!', authToken: 'target-secret',
   welcome: { enabled: false, channelId: '83345678901234567', message: 'Welcome' },
   leveling: { enabled: true, levelUpChannel: '93345678901234567', xpPerMessage: { min: 10, max: 20 } },
   moderation: { modLogChannelId: '10345678901234567', warnThresholds: { kick: 3, ban: 5 } },
-  automod: { enabled: false, ignoredChannels: ['11345678901234567'] },
+  automod: { ignoredChannels: ['11345678901234567'] },
   logging: { enabled: false, channelId: '12345678901234568' },
 };
 
@@ -143,7 +141,7 @@ async function copyConfigFixture(
       if (sql.includes('INSERT INTO guild_configs')) {
         const copied = JSON.parse(params![1]);
         if (sql.includes('SET config = $2')) target = copied;
-        else target = { ...target, ...copied, modules: { ...target.modules, ...(copied.modules ?? {}) } };
+        else target = { ...target, ...copied };
       }
       return { rows: [], rowCount: 0 };
     },
@@ -167,7 +165,6 @@ test('general-only copy preserves target moderation and strips IDs only in selec
   assert.deepEqual(target.automod, initialTargetConfig.automod);
   assert.deepEqual(target.logging, initialTargetConfig.logging);
   assert.equal(target.authToken, 'target-secret');
-  assert.deepEqual(target.modules, { ...initialTargetConfig.modules, welcome: true, leveling: false });
   assert.deepEqual(deletedKeys, [`guild:${guildId}:config`]);
   assert.equal(staleCache.has(`guild:${guildId}:config`), false);
 });
@@ -183,7 +180,6 @@ test('moderation-only copy preserves target general settings and IDs', async (t)
   assert.equal((target.automod as any).raidProtection, undefined);
   assert.equal(target.logging.channelId, '12345678901234568');
   assert.equal(target.authToken, 'target-secret');
-  assert.deepEqual(target.modules, { ...initialTargetConfig.modules, moderation: false, automod: true });
   assert.deepEqual(deletedKeys, [`guild:${guildId}:config`]);
   assert.equal(staleCache.has(`guild:${guildId}:config`), false);
 });
@@ -192,11 +188,9 @@ test('automod section PATCH accepts supported edits and rejects retired options'
   const deletedKeys: string[] = [];
   installRedisMocks(t, deletedKeys);
   const storedAutomod = {
-    enabled: true,
     antiSpam: { enabled: true, maxMessages: 5, interval: 10, action: 'warn' },
     wordFilter: { enabled: true, words: ['bad'], action: 'delete' },
     linkFilter: { enabled: true, allowedDomains: ['example.com'], action: 'delete' },
-    capsFilter: { enabled: false, threshold: 70, minLength: 10, action: 'delete' },
     ignoredChannels: [], ignoredRoles: [],
     imageScanning: { enabled: true }, linkSafety: { enabled: true }, raidProtection: { enabled: true },
   };
@@ -226,10 +220,12 @@ test('automod section PATCH accepts supported edits and rejects retired options'
   }
 });
 
-test('retired starboard config routes are not available', async (t) => {
+test('retired starboard and logging config routes are not available', async (t) => {
   installRedisMocks(t, []);
   assert.equal((await request(buildApp()).get(`/api/guilds/${guildId}/config/starboard`)).status, 404);
   assert.equal((await request(buildApp()).patch(`/api/guilds/${guildId}/config/starboard`).send({ enabled: true })).status, 404);
+  assert.equal((await request(buildApp()).get(`/api/guilds/${guildId}/config/logging`)).status, 404);
+  assert.equal((await request(buildApp()).patch(`/api/guilds/${guildId}/config/logging`).send({ enabled: true })).status, 404);
 });
 
 test('combined copy merges all selected general and moderation sections', async (t) => {
@@ -241,10 +237,6 @@ test('combined copy merges all selected general and moderation sections', async 
   assert.equal(target.moderation.modLogChannelId, null);
   assert.deepEqual(target.logging, initialTargetConfig.logging);
   assert.equal(target.authToken, 'target-secret');
-  assert.deepEqual(target.modules, {
-    ...initialTargetConfig.modules,
-    welcome: true, leveling: false, moderation: false, automod: true,
-  });
   assert.deepEqual(deletedKeys, [`guild:${guildId}:config`]);
   assert.equal(staleCache.has(`guild:${guildId}:config`), false);
 });
@@ -253,13 +245,11 @@ test('copy accepts previously cleared null IDs and keeps them cleared', async (t
   const clearedSource: Record<string, any> = structuredClone(sourceConfig);
   clearedSource.welcome.channelId = null;
   clearedSource.welcome.leaveChannelId = null;
-  clearedSource.welcome.autoRole = [];
   clearedSource.leveling.levelUpChannel = null;
   clearedSource.leveling.ignoredChannels = [];
   clearedSource.leveling.ignoredRoles = [];
   clearedSource.leveling.roleRewards = [];
   clearedSource.leveling.xpMultipliers = [];
-  clearedSource.moderation.muteRoleId = null;
   clearedSource.moderation.modLogChannelId = null;
 
   const { response, target } = await copyConfigFixture(
@@ -272,7 +262,6 @@ test('copy accepts previously cleared null IDs and keeps them cleared', async (t
   assert.equal(target.welcome.channelId, null);
   assert.equal((target.welcome as any).leaveChannelId, null);
   assert.equal(target.leveling.levelUpChannel, null);
-  assert.equal((target.moderation as any).muteRoleId, null);
   assert.equal(target.moderation.modLogChannelId, null);
   assert.deepEqual(target.logging, initialTargetConfig.logging);
   assert.equal(target.authToken, 'target-secret');
@@ -337,7 +326,7 @@ test('a bounded cache failure reports persisted settings with delayed bot visibi
   const started = Date.now();
   const response = await request(buildApp())
     .patch(`/api/guilds/${guildId}`)
-    .send({ modules: { welcome: true } });
+    .send({ prefix: '?' });
 
   assert.equal(response.status, 200);
   assert.equal(response.body.success, true);

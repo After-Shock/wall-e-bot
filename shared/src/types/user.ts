@@ -45,25 +45,3 @@ export interface Warning {
   createdAt: Date;
   active: boolean;
 }
-
-export interface ModAction {
-  id: string;
-  guildId: string;
-  targetId: string;
-  moderatorId: string;
-  action: 'warn' | 'mute' | 'unmute' | 'kick' | 'ban' | 'unban' | 'timeout';
-  reason?: string;
-  duration?: number;
-  createdAt: Date;
-}
-
-export interface Reminder {
-  id: string;
-  odiscordId: string;
-  channelId: string;
-  guildId?: string;
-  message: string;
-  remindAt: Date;
-  createdAt: Date;
-  completed: boolean;
-}

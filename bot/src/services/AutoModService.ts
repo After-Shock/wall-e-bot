@@ -27,11 +27,10 @@ export class AutoModService {
     // Administrator passes this check too (discord.js treats admin as all permissions).
     if (config.exemptStaff && message.member.permissions.has(PermissionFlagsBits.ManageMessages)) return false;
 
-    // A message receives at most one action. Order is spam, words, links, caps.
+    // A message receives at most one action. Order is spam, words, links.
     if (!isEdit && await this.checkSpam(message, config)) return true;
     if (await this.checkWordFilter(message, config)) return true;
-    if (await this.checkLinkFilter(message, config)) return true;
-    return this.checkCapsFilter(message, config);
+    return this.checkLinkFilter(message, config);
   }
 
   private async checkSpam(message: Message, config: AutoModConfig): Promise<boolean> {
@@ -42,7 +41,7 @@ export class AutoModService {
       message.guild!.id,
       message.author.id,
       interval,
-    );
+    ).catch(() => 0);
 
     if (count > maxMessages) {
       return this.takeAction(message, action, 'Spam detected', muteDuration);
@@ -95,26 +94,6 @@ export class AutoModService {
 
     if (hasBlockedLink) {
       return this.takeAction(message, config.linkFilter.action, 'Unapproved link detected');
-    }
-
-    return false;
-  }
-
-  private async checkCapsFilter(message: Message, config: AutoModConfig): Promise<boolean> {
-    if (!config.capsFilter?.enabled) return false;
-
-    const content = message.content;
-    if (content.length < config.capsFilter.minLength) return false;
-
-    const uppercaseChars = content.replace(/[^A-Z]/g, '').length;
-    const letterChars = content.replace(/[^A-Za-z]/g, '').length;
-
-    if (letterChars === 0) return false;
-
-    const capsPercentage = (uppercaseChars / letterChars) * 100;
-
-    if (capsPercentage > config.capsFilter.threshold) {
-      return this.takeAction(message, config.capsFilter.action, 'Excessive caps detected');
     }
 
     return false;
@@ -205,12 +184,12 @@ export class AutoModService {
   }
 
   private async getAutoModConfig(guildId: string): Promise<AutoModConfig | null> {
-    let config = await this.client.cache.getGuildConfig(guildId);
-    
+    let config = await this.client.cache.getGuildConfig(guildId).catch(() => null);
+
     if (!config) {
       config = await this.client.db.getGuildConfig(guildId);
       if (config) {
-        await this.client.cache.setGuildConfig(guildId, config);
+        await this.client.cache.setGuildConfig(guildId, config).catch(() => {});
       }
     }
 

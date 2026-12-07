@@ -14,14 +14,6 @@ import type { GuildConfig, GuildMember } from '@wall-e/shared';
 const { Pool } = pg;
 
 /**
- * Transaction client wrapper for atomic operations.
- */
-export interface TransactionClient {
-  query: typeof pg.Pool.prototype.query;
-  release: () => void;
-}
-
-/**
  * PostgreSQL database service with connection pooling.
  * 
  * Manages:
@@ -104,41 +96,6 @@ export class DatabaseService {
   }
 
   /**
-   * Execute a query with automatic retry on transient failures.
-   * Useful for operations that may fail due to connection issues.
-   */
-  async queryWithRetry(
-    query: string,
-    params: unknown[],
-    maxRetries = 3,
-  ): Promise<pg.QueryResult> {
-    let lastError: Error | undefined;
-    
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        return await this._pool.query(query, params);
-      } catch (error) {
-        lastError = error as Error;
-        
-        // Only retry on connection errors, not query errors
-        const isRetryable = 
-          lastError.message.includes('connection') ||
-          lastError.message.includes('timeout') ||
-          lastError.message.includes('ECONNRESET');
-        
-        if (!isRetryable || attempt === maxRetries) {
-          throw error;
-        }
-        
-        logger.warn(`Database query failed (attempt ${attempt}/${maxRetries}), retrying...`);
-        await new Promise(resolve => setTimeout(resolve, 100 * attempt));
-      }
-    }
-    
-    throw lastError;
-  }
-
-  /**
    * Retrieve guild configuration settings.
    * 
    * @param guildId - Discord guild/server ID
@@ -180,20 +137,6 @@ export class DatabaseService {
       [guildId, odiscordId],
     );
     return result.rows[0] || null;
-  }
-
-  async upsertMember(guildId: string, odiscordId: string, data: Partial<GuildMember>) {
-    await this.pool.query(
-      `INSERT INTO guild_members (guild_id, user_id, xp, level, total_xp, message_count)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (guild_id, user_id) DO UPDATE SET
-         xp = COALESCE($3, guild_members.xp),
-         level = COALESCE($4, guild_members.level),
-         total_xp = COALESCE($5, guild_members.total_xp),
-         message_count = COALESCE($6, guild_members.message_count),
-         updated_at = NOW()`,
-      [guildId, odiscordId, data.xp, data.level, data.totalXp, data.messageCount],
-    );
   }
 
   /**

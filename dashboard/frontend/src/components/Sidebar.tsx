@@ -46,11 +46,6 @@ const getNavItems = (guildId: string): NavItem[] => [
     icon: Home,
   },
   {
-    name: 'Analytics',
-    href: `/dashboard/${guildId}/analytics`,
-    icon: BarChart3,
-  },
-  {
     name: 'Welcome',
     href: `/dashboard/${guildId}/welcome`,
     icon: MessageSquare,

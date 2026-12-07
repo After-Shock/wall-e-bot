@@ -27,8 +27,7 @@ import ScheduledMessagesPage from './pages/guild/ScheduledMessagesPage';
 import TicketsPage from './pages/guild/TicketsPage';
 import AdminPage from './pages/AdminPage';
 
-// Premium features
-import AnalyticsPage from './pages/guild/AnalyticsPage';
+// Configuration & sync features
 import BackupPage from './pages/guild/BackupPage';
 import SyncPage from './pages/guild/SyncPage';
 
@@ -48,9 +47,6 @@ function App() {
         {/* Guild-specific pages with sidebar */}
         <Route path="dashboard/:guildId" element={<GuildLayout />}>
           <Route index element={<GuildOverviewPage />} />
-
-          {/* Analytics (Premium) */}
-          <Route path="analytics" element={<AnalyticsPage />} />
 
           {/* Welcome */}
           <Route path="welcome" element={<WelcomeMessagesPage />} />

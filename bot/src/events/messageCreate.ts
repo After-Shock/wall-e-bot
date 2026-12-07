@@ -26,6 +26,7 @@ interface MessageCustomCommand {
   reply_escalation: boolean;
   reply_escalation_channel_id: string | null;
   case_sensitive: boolean;
+  trigger_on_edit: boolean;
   allowed_roles: string[] | null;
   allowed_channels: string[] | null;
 }
@@ -44,7 +45,7 @@ async function getMessageCommands(client: WallEClient, guildId: string): Promise
   const result = await client.db.pool.query(
     `SELECT id, name, aliases, trigger_type, responses, embed_response, cembed_response, embed_color,
             delete_command, reply_moderation, reply_log_channel_id, reply_dm_failed_notice,
-            reply_escalation, reply_escalation_channel_id, case_sensitive, allowed_roles, allowed_channels
+            reply_escalation, reply_escalation_channel_id, case_sensitive, trigger_on_edit, allowed_roles, allowed_channels
      FROM custom_commands
      WHERE guild_id = $1
        AND enabled = TRUE
@@ -145,9 +146,10 @@ async function alertManualAction(cmd: MessageCustomCommand, message: Message, ta
   await alertChannel.send({ embeds: [embed] });
 }
 
-async function handleCustomCommands(
+export async function handleCustomCommands(
   client: WallEClient,
   message: import('discord.js').Message,
+  { onlyTriggerOnEdit = false } = {},
 ) {
   const guild = message.guild!;
   const content = message.content;
@@ -160,9 +162,11 @@ async function handleCustomCommands(
   const config = await client.db.getGuildConfig(guild.id);
   const prefix = config?.prefix ?? '!';
   const channel = message.channel as import('discord.js').TextChannel;
-  const memberRoleIds = message.member?.roles.cache.map((role) => role.id) ?? [];
+  const member = message.member ?? await guild.members.fetch(message.author.id).catch(() => null);
+  const memberRoleIds = member?.roles.cache.map((role) => role.id) ?? [];
 
   for (const cmd of commands) {
+    if (onlyTriggerOnEdit && !cmd.trigger_on_edit) continue;
     if (!canExecuteCustomCommand({
       allowedChannels: cmd.allowed_channels,
       allowedRoles: cmd.allowed_roles,
@@ -370,23 +374,11 @@ export default {
     }
 
     if (message.guild) {
-      const guildId = message.guild.id;
-      const channelId = message.channel.id;
-      const channelName = message.channel.isTextBased() && 'name' in message.channel
-        ? message.channel.name : null;
-
-      // Log message for analytics (fire-and-forget)
-      client.db.pool.query(
-        `INSERT INTO message_logs (guild_id, channel_id, channel_name, user_id, username)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [guildId, channelId, channelName, message.author.id, message.author.username],
-      ).catch((e) => logger.debug('message_logs insert failed:', e));
-
       // Update ticket last_activity (fire-and-forget)
       client.db.pool.query(
         `UPDATE tickets SET last_activity = NOW(), warned_inactive = FALSE
          WHERE channel_id = $1 AND guild_id = $2 AND status IN ('open','claimed')`,
-        [channelId, guildId],
+        [message.channel.id, message.guild.id],
       ).catch((e) => logger.debug('ticket activity update failed:', e));
     }
   },

@@ -1,12 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../db/index.js';
+import { redis } from '../redis.js';
+import { withTimeout } from '../utils/withTimeout.js';
 import { requireAuth, requireGuildAccess, requireGuildAdmin, AuthenticatedRequest, AuthenticatedUser } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { stripServerIds } from '@wall-e/shared';
 import { rateLimitByGuild, rateLimitByUser, RateLimitPresets } from '../middleware/rateLimit.js';
 import { guildConfigService, validationService } from '../services/index.js';
-import * as analyticsService from '../services/analyticsService.js';
 import * as backupService from '../services/backupService.js';
 import { z } from 'zod';
 import { reactionRoleBody, reactionRoleDraftBody, buildReactionRoleMessage, parseEmoji, type ReactionRoleEntry } from '../utils/reactionRoles.js';
@@ -77,18 +78,6 @@ guildsRouter.get('/', requireAuth, asyncHandler(async (req, res) => {
       roleGuildsResult.rows.map((r: { guild_id: string }) => r.guild_id),
     );
 
-    // Fetch premium status for bot-present guilds
-    const botGuildIdsArray = [...botGuildIds];
-    const premiumResult = botGuildIdsArray.length > 0
-      ? await db.query(
-          `SELECT guild_id FROM guild_configs WHERE guild_id = ANY($1) AND (config->>'premium')::boolean = true`,
-          [botGuildIdsArray],
-        )
-      : { rows: [] };
-    const premiumGuildIds = new Set<string>(
-      premiumResult.rows.map((r: { guild_id: string }) => r.guild_id),
-    );
-
     // Show a guild if:
     //   (a) user is admin (MANAGE_GUILD / ADMINISTRATOR / owner) — with or without bot (to allow "Add Bot")
     //   (b) bot is present AND guild has dashboard_roles configured (role-based user may have access)
@@ -112,7 +101,6 @@ guildsRouter.get('/', requireAuth, asyncHandler(async (req, res) => {
           owner: guild.owner,
           botPresent: botGuildIds.has(guild.id),
           isAdmin,
-          premium: premiumGuildIds.has(guild.id),
         };
       });
 
@@ -185,16 +173,7 @@ guildsRouter.patch(
         `INSERT INTO guild_configs (guild_id, config)
          VALUES ($1, $2::jsonb)
          ON CONFLICT (guild_id) DO UPDATE SET
-           config = CASE
-             WHEN $2::jsonb ? 'modules' THEN
-               (COALESCE(guild_configs.config, '{}'::jsonb) || ($2::jsonb - 'modules'))
-               || jsonb_build_object(
-                 'modules',
-                 COALESCE(guild_configs.config -> 'modules', '{}'::jsonb)
-                 || COALESCE($2::jsonb -> 'modules', '{}'::jsonb)
-               )
-             ELSE COALESCE(guild_configs.config, '{}'::jsonb) || $2::jsonb
-           END,
+           config = COALESCE(guild_configs.config, '{}'::jsonb) || $2::jsonb,
            updated_at = NOW()
          RETURNING config`,
         [guildId, JSON.stringify(validationResult.data)],
@@ -529,7 +508,6 @@ guildsRouter.get(
         kick: 3,
         ban: 5,
       },
-      autoDeleteModCommands: false,
       dmOnAction: true,
     });
   }),
@@ -557,7 +535,6 @@ guildsRouter.get(
   requireGuildAccess,
   asyncHandler(async (req, res) => {
     await handleGetConfigSection(req, res, 'automod', {
-      enabled: false,
       antiSpam: {
         enabled: false,
         maxMessages: 5,
@@ -572,12 +549,6 @@ guildsRouter.get(
       linkFilter: {
         enabled: false,
         allowedDomains: [],
-        action: 'delete',
-      },
-      capsFilter: {
-        enabled: false,
-        threshold: 70,
-        minLength: 10,
         action: 'delete',
       },
       ignoredChannels: [],
@@ -613,146 +584,6 @@ guildsRouter.patch(
         guildId, data, changes.data, validationService.MAX_FILTER_WORDS,
       ),
     );
-  }),
-);
-
-// Logging Configuration
-guildsRouter.get(
-  '/:guildId/config/logging',
-  requireAuth,
-  requireGuildAccess,
-  asyncHandler(async (req, res) => {
-    await handleGetConfigSection(req, res, 'logging', {
-      enabled: false,
-      events: {
-        messageDelete: false,
-        messageEdit: false,
-        memberJoin: false,
-        memberLeave: false,
-        memberBan: false,
-        memberUnban: false,
-        roleCreate: false,
-        roleDelete: false,
-        channelCreate: false,
-        channelDelete: false,
-        voiceStateUpdate: false,
-        nicknameChange: false,
-        usernameChange: false,
-      },
-      ignoredChannels: [],
-    });
-  }),
-);
-
-guildsRouter.patch(
-  '/:guildId/config/logging',
-  requireAuth,
-  requireGuildAccess,
-  rateLimitByGuild({ max: 10, windowSeconds: 60 }),
-  asyncHandler(async (req, res) => {
-    await handlePatchConfigSection(
-      req,
-      res,
-      'logging',
-      validationService.LoggingConfigSchema,
-    );
-  }),
-);
-
-// ============================================================================
-// Analytics Endpoints (Premium Feature)
-// ============================================================================
-
-/**
- * Get analytics overview for a guild
- * Shows summary metrics including totals and growth rates
- */
-guildsRouter.get(
-  '/:guildId/analytics/overview',
-  requireAuth,
-  requireGuildAccess,
-  rateLimitByGuild({ max: 30, windowSeconds: 60 }),
-  asyncHandler(async (req, res) => {
-    const { guildId } = req.params;
-
-    try {
-      const [overview, discordRes] = await Promise.all([
-        analyticsService.getOverview(guildId),
-        fetch(`https://discord.com/api/v10/guilds/${guildId}?with_counts=true`, {
-          headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` },
-        }),
-      ]);
-
-      // Use Discord API for accurate member/online counts
-      if (discordRes.ok) {
-        const discordGuild = await discordRes.json() as any;
-        overview.totalMembers = discordGuild.approximate_member_count ?? overview.totalMembers;
-      }
-
-      res.json(overview);
-    } catch (error) {
-      logger.error('Error fetching analytics overview:', { guildId, error });
-      res.status(500).json({ error: 'Failed to fetch analytics overview' });
-    }
-  }),
-);
-
-/**
- * Get growth metrics over time
- * Query params: period=day|week|month
- */
-guildsRouter.get(
-  '/:guildId/analytics/growth',
-  requireAuth,
-  requireGuildAccess,
-  rateLimitByGuild({ max: 20, windowSeconds: 60 }),
-  asyncHandler(async (req, res) => {
-    const { guildId } = req.params;
-    const period = (req.query.period as string) || 'day';
-
-    if (!['day', 'week', 'month'].includes(period)) {
-      res.status(400).json({ error: 'Invalid period. Must be day, week, or month' });
-      return;
-    }
-
-    try {
-      const growth = await analyticsService.getGrowthMetrics(
-        guildId,
-        period as 'day' | 'week' | 'month',
-      );
-      res.json(growth);
-    } catch (error) {
-      logger.error('Error fetching growth metrics:', { guildId, error });
-      res.status(500).json({ error: 'Failed to fetch growth metrics' });
-    }
-  }),
-);
-
-/**
- * Get content insights
- * Query params: days=number (default 30)
- */
-guildsRouter.get(
-  '/:guildId/analytics/insights',
-  requireAuth,
-  requireGuildAccess,
-  rateLimitByGuild({ max: 20, windowSeconds: 60 }),
-  asyncHandler(async (req, res) => {
-    const { guildId } = req.params;
-    const days = parseInt(req.query.days as string) || 30;
-
-    if (days < 1 || days > 365) {
-      res.status(400).json({ error: 'Days must be between 1 and 365' });
-      return;
-    }
-
-    try {
-      const insights = await analyticsService.getContentInsights(guildId, days);
-      res.json(insights);
-    } catch (error) {
-      logger.error('Error fetching content insights:', { guildId, error });
-      res.status(500).json({ error: 'Failed to fetch content insights' });
-    }
   }),
 );
 
@@ -832,32 +663,6 @@ guildsRouter.post(
     } catch (error) {
       logger.error('Error creating backup:', { guildId, error });
       res.status(500).json({ error: 'Failed to create backup' });
-    }
-  }),
-);
-
-/**
- * Get a specific backup
- */
-guildsRouter.get(
-  '/:guildId/backups/:backupId',
-  requireAuth,
-  requireGuildAccess,
-  asyncHandler(async (req, res) => {
-    const { guildId, backupId } = req.params;
-
-    try {
-      const backup = await backupService.getBackup(backupId, guildId);
-
-      if (!backup) {
-        res.status(404).json({ error: 'Backup not found' });
-        return;
-      }
-
-      res.json(backup);
-    } catch (error) {
-      logger.error('Error fetching backup:', { guildId, backupId, error });
-      res.status(500).json({ error: 'Failed to fetch backup' });
     }
   }),
 );
@@ -1776,7 +1581,7 @@ guildsRouter.post(
     const { sourceGuildId } = req.params;
     const categories: string[] = Array.isArray(req.body?.categories) ? req.body.categories : [];
 
-    const VALID = new Set(['general', 'moderation', 'commands', 'roles', 'tickets', 'automation']);
+    const VALID = new Set(['general', 'moderation', 'commands', 'tickets']);
     const selected = categories.filter(c => VALID.has(c));
 
     if (selected.length === 0) {
@@ -1814,14 +1619,10 @@ guildsRouter.post(
         }
         const sourceConfig = srcCfg.rows[0].config as Record<string, any>;
         const selectedConfig: Record<string, any> = {};
-        const selectedModules: Record<string, boolean> = {};
 
         if (selected.includes('general')) {
-          for (const key of ['prefix', 'language', 'timezone', 'welcome', 'leveling']) {
+          for (const key of ['prefix', 'welcome', 'leveling']) {
             if (Object.prototype.hasOwnProperty.call(sourceConfig, key)) selectedConfig[key] = sourceConfig[key];
-          }
-          for (const key of ['welcome', 'leveling']) {
-            if (typeof sourceConfig.modules?.[key] === 'boolean') selectedModules[key] = sourceConfig.modules[key];
           }
         }
         if (selected.includes('moderation')) {
@@ -1830,16 +1631,12 @@ guildsRouter.post(
           }
           if (sourceConfig.automod && typeof sourceConfig.automod === 'object') {
             selectedConfig.automod = Object.fromEntries(
-              ['enabled', 'antiSpam', 'wordFilter', 'linkFilter', 'capsFilter', 'ignoredChannels', 'ignoredRoles', 'exemptStaff']
+              ['antiSpam', 'wordFilter', 'linkFilter', 'ignoredChannels', 'ignoredRoles', 'exemptStaff']
                 .filter(key => Object.prototype.hasOwnProperty.call(sourceConfig.automod, key))
                 .map(key => [key, sourceConfig.automod[key]]),
             );
           }
-          for (const key of ['moderation', 'automod']) {
-            if (typeof sourceConfig.modules?.[key] === 'boolean') selectedModules[key] = sourceConfig.modules[key];
-          }
         }
-        if (Object.keys(selectedModules).length > 0) selectedConfig.modules = selectedModules;
 
         const validationResult = validationService.safeValidateConfig(
           validationService.GuildConfigSchema,
@@ -1856,7 +1653,6 @@ guildsRouter.post(
 
         // ID stripping intentionally uses null for cleared persisted assignments.
         const cleaned = stripServerIds(validationResult.data) as Record<string, any>;
-        if (cleaned.welcome) cleaned.welcome.autoRole = [];
         if (cleaned.leveling) {
           if (!['current', 'dm'].includes(cleaned.leveling.levelUpChannel)) cleaned.leveling.levelUpChannel = null;
           cleaned.leveling.ignoredChannels = [];
@@ -1872,12 +1668,7 @@ guildsRouter.post(
           `INSERT INTO guild_configs (guild_id, config, updated_at)
            VALUES ($1, $2, NOW())
            ON CONFLICT (guild_id) DO UPDATE SET
-             config = (COALESCE(guild_configs.config, '{}'::jsonb) || ($2::jsonb - 'modules'))
-               || jsonb_build_object(
-                 'modules',
-                 COALESCE(guild_configs.config -> 'modules', '{}'::jsonb)
-                 || COALESCE($2::jsonb -> 'modules', '{}'::jsonb)
-               ),
+             config = COALESCE(guild_configs.config, '{}'::jsonb) || $2::jsonb,
              updated_at = NOW()`,
           [targetGuildId, JSON.stringify(cleaned)],
         );
@@ -1907,10 +1698,11 @@ guildsRouter.post(
         }
 
         const srcCmds = await client.query(
-          `SELECT name, response, embed_response, embed_color, cooldown, delete_command,
+          `SELECT name, aliases, response, embed_response, embed_color, cooldown, delete_command,
                   created_by, trigger_type, group_id, responses, interval_cron,
                   reaction_emoji, reaction_type, case_sensitive, trigger_on_edit,
-                  enabled, cembed_response, description
+                  enabled, cembed_response, description,
+                  reply_moderation, reply_dm_failed_notice, reply_escalation
            FROM custom_commands WHERE guild_id = $1`,
           [sourceGuildId],
         );
@@ -1920,6 +1712,7 @@ guildsRouter.post(
           const cols = {
             guildIds: [] as string[],
             names: [] as string[],
+            aliases: [] as string[],
             responses: [] as (string | null)[],
             embedResponses: [] as (boolean | null)[],
             embedColors: [] as (string | null)[],
@@ -1937,10 +1730,14 @@ guildsRouter.post(
             enableds: [] as (boolean | null)[],
             cembedResponses: [] as (boolean | null)[],
             descriptions: [] as (string | null)[],
+            replyModerations: [] as boolean[],
+            replyDmFailedNotices: [] as (string | null)[],
+            replyEscalations: [] as boolean[],
           };
           for (const c of srcCmds.rows) {
             cols.guildIds.push(targetGuildId);
             cols.names.push(c.name);
+            cols.aliases.push(JSON.stringify(Array.isArray(c.aliases) ? c.aliases : []));
             cols.responses.push(c.response);
             cols.embedResponses.push(c.embed_response);
             cols.embedColors.push(c.embed_color);
@@ -1958,50 +1755,66 @@ guildsRouter.post(
             cols.enableds.push(c.enabled);
             cols.cembedResponses.push(c.cembed_response);
             cols.descriptions.push(c.description);
+            cols.replyModerations.push(Boolean(c.reply_moderation));
+            cols.replyDmFailedNotices.push(c.reply_dm_failed_notice ?? null);
+            cols.replyEscalations.push(Boolean(c.reply_escalation));
           }
           await client.query(
             `INSERT INTO custom_commands
-               (guild_id, name, response, embed_response, embed_color,
+               (guild_id, name, aliases, response, embed_response, embed_color,
                 allowed_roles, allowed_channels, cooldown, delete_command, created_by, uses,
                 trigger_type, group_id, responses, interval_cron,
                 interval_channel_id, interval_next_run,
                 reaction_message_id, reaction_channel_id,
                 reaction_emoji, reaction_type,
-                case_sensitive, trigger_on_edit, enabled, cembed_response, description)
+                case_sensitive, trigger_on_edit, enabled, cembed_response, description,
+                reply_moderation, reply_log_channel_id, reply_dm_failed_notice,
+                reply_escalation, reply_escalation_channel_id)
              SELECT
-               unnest($1::text[]), unnest($2::text[]), unnest($3::text[]),
-               unnest($4::bool[]), unnest($5::text[]),
+               t.guild_id, t.name,
+               ARRAY(SELECT jsonb_array_elements_text(t.aliases)),
+               t.response, t.embed_response, t.embed_color,
                '{}', '{}',
-               unnest($6::int[]), unnest($7::bool[]), unnest($8::text[]), 0,
-               unnest($9::text[]), unnest($10::int[]), unnest($11::jsonb[]), unnest($12::text[]),
+               t.cooldown, t.delete_command, t.created_by, 0,
+               t.trigger_type, t.group_id, t.responses, t.interval_cron,
                NULL, NULL, NULL, NULL,
-               unnest($13::text[]), unnest($14::text[]),
-               unnest($15::bool[]), unnest($16::bool[]), unnest($17::bool[]),
-               unnest($18::bool[]), unnest($19::text[])`,
+               t.reaction_emoji, t.reaction_type,
+               t.case_sensitive, t.trigger_on_edit, t.enabled,
+               t.cembed_response, t.description,
+               t.reply_moderation, NULL, t.reply_dm_failed_notice,
+               t.reply_escalation, NULL
+             FROM unnest(
+               $1::text[], $2::text[], $3::jsonb[], $4::text[],
+               $5::bool[], $6::text[],
+               $7::int[], $8::bool[], $9::text[],
+               $10::text[], $11::int[], $12::jsonb[], $13::text[],
+               $14::text[], $15::text[],
+               $16::bool[], $17::bool[], $18::bool[],
+               $19::bool[], $20::text[],
+               $21::bool[], $22::text[], $23::bool[]
+             ) AS t(
+               guild_id, name, aliases, response,
+               embed_response, embed_color,
+               cooldown, delete_command, created_by,
+               trigger_type, group_id, responses, interval_cron,
+               reaction_emoji, reaction_type,
+               case_sensitive, trigger_on_edit, enabled,
+               cembed_response, description,
+               reply_moderation, reply_dm_failed_notice, reply_escalation
+             )`,
             [
-              cols.guildIds, cols.names, cols.responses,
+              cols.guildIds, cols.names, cols.aliases, cols.responses,
               cols.embedResponses, cols.embedColors,
               cols.cooldowns, cols.deleteCommands, cols.createdBys,
               cols.triggerTypes, cols.groupIds, cols.responsesJson.map(v => JSON.stringify(v)),
               cols.intervalCrons, cols.reactionEmojis, cols.reactionTypes,
               cols.caseSensitives, cols.triggerOnEdits, cols.enableds,
               cols.cembedResponses, cols.descriptions,
+              cols.replyModerations, cols.replyDmFailedNotices, cols.replyEscalations,
             ],
           );
         }
         syncedCount++;
-      }
-
-      // ── roles ──────────────────────────────────────────────────────────────
-      if (selected.includes('roles')) {
-        await client.query('DELETE FROM auto_roles WHERE guild_id = $1', [targetGuildId]);
-        const rolesIns = await client.query(
-          `INSERT INTO auto_roles (guild_id, role_id, delay_minutes, include_bots)
-           SELECT $2, role_id, delay_minutes, include_bots
-           FROM auto_roles WHERE guild_id = $1`,
-          [sourceGuildId, targetGuildId],
-        );
-        if (rolesIns.rowCount && rolesIns.rowCount > 0) syncedCount++;
       }
 
       // ── tickets ────────────────────────────────────────────────────────────
@@ -2129,31 +1942,11 @@ guildsRouter.post(
         if (ticketRows > 0) syncedCount++;
       }
 
-      // ── automation ─────────────────────────────────────────────────────────
-      if (selected.includes('automation')) {
-        await client.query('DELETE FROM scheduled_messages WHERE guild_id = $1', [targetGuildId]);
-        const smIns = await client.query(
-          `INSERT INTO scheduled_messages
-             (guild_id, channel_id, message, cron_expression, interval_minutes, next_run, enabled, created_by)
-           SELECT $2, channel_id, message, cron_expression, interval_minutes, next_run, enabled, created_by
-           FROM scheduled_messages WHERE guild_id = $1`,
-          [sourceGuildId, targetGuildId],
-        );
-
-        await client.query('DELETE FROM auto_delete_channels WHERE guild_id = $1', [targetGuildId]);
-        const adcIns = await client.query(
-          `INSERT INTO auto_delete_channels
-             (guild_id, channel_id, max_age_hours, max_messages, exempt_roles, enabled)
-           SELECT $2, channel_id, max_age_hours, max_messages, '{}', enabled
-           FROM auto_delete_channels WHERE guild_id = $1
-           ON CONFLICT (guild_id, channel_id) DO NOTHING`,
-          [sourceGuildId, targetGuildId],
-        );
-        if ((smIns.rowCount ?? 0) + (adcIns.rowCount ?? 0) > 0) syncedCount++;
-      }
-
       await client.query('COMMIT');
       const cacheInvalidated = await invalidateGuildConfigCache(targetGuildId);
+      if (selected.includes('commands')) {
+        await withTimeout(redis.del(`guild:${targetGuildId}:customcommands:message`), 1000).catch(() => {});
+      }
       logger.info('Guild config copied', {
         sourceGuildId, targetGuildId, userId: authReq.user!.id, selected, syncedCount,
       });

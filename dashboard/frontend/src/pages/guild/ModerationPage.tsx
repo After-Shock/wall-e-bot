@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { Shield, Save, Hash, AlertTriangle, MessageSquare } from 'lucide-react';
+import { Shield, Save, Hash, AlertTriangle } from 'lucide-react';
 import { ModerationConfig } from '@wall-e/shared';
 import { useGuildConfig, useErrorMessage } from '../../hooks/useGuildConfig';
 import LoadingSpinner from '../../components/LoadingSpinner';
@@ -98,31 +98,6 @@ export default function ModerationPage() {
         </Button>
       </div>
 
-      {/* Mute Role Configuration */}
-      <div className="card space-y-4">
-        <h3 className="font-semibold flex items-center gap-2">
-          <MessageSquare className="w-5 h-5 text-gray-400" />
-          Mute Role
-        </h3>
-        <p className="text-sm text-discord-light">
-          The role that will be assigned to muted members. Make sure this role has Send Messages permission disabled.
-        </p>
-
-        <div>
-          <label className="block text-sm font-medium mb-2">Mute Role ID</label>
-          <Input
-            type="text"
-            value={localConfig.muteRoleId || ''}
-            onChange={e => updateConfig({ muteRoleId: e.target.value })}
-            className="w-full font-mono"
-            placeholder="Enter role ID (e.g., 1234567890123456789)"
-          />
-          <p className="text-xs text-discord-light mt-1">
-            Leave empty to use timeout feature instead
-          </p>
-        </div>
-      </div>
-
       {/* Moderation Log Channel */}
       <div className="card space-y-4">
         <h3 className="font-semibold flex items-center gap-2">
@@ -206,16 +181,6 @@ export default function ModerationPage() {
         <h3 className="font-semibold">Moderation Behavior</h3>
 
         <div className="space-y-3">
-          <label className="flex items-center justify-between cursor-pointer">
-            <div>
-              <p className="font-medium">Auto-Delete Mod Commands</p>
-              <p className="text-sm text-discord-light">
-                Automatically delete moderation commands after execution
-              </p>
-            </div>
-            <Switch checked={localConfig.autoDeleteModCommands} onCheckedChange={() => updateConfig({ autoDeleteModCommands: !localConfig.autoDeleteModCommands })} />
-          </label>
-
           <label className="flex items-center justify-between cursor-pointer">
             <div>
               <p className="font-medium">DM on Moderation Action</p>

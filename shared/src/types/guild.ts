@@ -1,53 +1,30 @@
 export interface GuildConfig {
   guildId: string;
   prefix: string;
-  language: string;
-  timezone: string;
-  premium: boolean;
-  premiumUntil?: Date;
-  
-  // Module toggles
-  modules: {
-    moderation: boolean;
-    automod: boolean;
-    leveling: boolean;
-    welcome: boolean;
-    logging: boolean;
-    reactionRoles: boolean;
-    customCommands: boolean;
-  };
-  
+
   // Moderation settings
   moderation: ModerationConfig;
-  
+
   // Auto-mod settings
   automod: AutoModConfig;
-  
+
   // Leveling settings
   leveling: LevelingConfig;
-  
+
   // Welcome settings
   welcome: WelcomeConfig;
-  
-  // Logging settings
-  logging: LoggingConfig;
-  
 }
 
 export interface ModerationConfig {
-  muteRoleId?: string;
   modLogChannelId?: string;
   warnThresholds: {
     kick: number;
     ban: number;
   };
-  autoDeleteModCommands: boolean;
   dmOnAction: boolean;
 }
 
 export interface AutoModConfig {
-  enabled: boolean;
-
   // Spam detection
   antiSpam: {
     enabled: boolean;
@@ -69,14 +46,6 @@ export interface AutoModConfig {
   linkFilter: {
     enabled: boolean;
     allowedDomains: string[];
-    action: 'delete' | 'warn';
-  };
-
-  // Caps detection
-  capsFilter: {
-    enabled: boolean;
-    threshold: number; // percentage
-    minLength: number;
     action: 'delete' | 'warn';
   };
 
@@ -115,35 +84,11 @@ export interface WelcomeConfig {
   embedImage?: string;
   dmEnabled: boolean;
   dmMessage?: string;
-  autoRole?: string[];
-  
+
   // Leave messages
   leaveEnabled: boolean;
   leaveChannelId?: string;
   leaveMessage?: string;
-}
-
-export interface LoggingConfig {
-  enabled: boolean;
-  channelId?: string;
-  
-  events: {
-    messageDelete: boolean;
-    messageEdit: boolean;
-    memberJoin: boolean;
-    memberLeave: boolean;
-    memberBan: boolean;
-    memberUnban: boolean;
-    roleCreate: boolean;
-    roleDelete: boolean;
-    channelCreate: boolean;
-    channelDelete: boolean;
-    voiceStateUpdate: boolean;
-    nicknameChange: boolean;
-    usernameChange: boolean;
-  };
-  
-  ignoredChannels: string[];
 }
 
 export interface ReactionRole {
@@ -170,10 +115,6 @@ export interface CommandGroup {
   guildId: string;
   name: string;
   description?: string;
-  allowedRoles: string[];
-  allowedChannels: string[];
-  ignoreRoles: string[];
-  ignoreChannels: string[];
   position: number;
   createdAt: Date;
 }
@@ -206,56 +147,6 @@ export interface CustomCommand {
   createdAt: Date;
 }
 
-// Analytics types
-export interface AnalyticsOverview {
-  totalMembers: number;
-  totalMessages: number;
-  activeMembers: number; // last 7 days
-  newMembers: number; // last 7 days
-  memberGrowth: number; // percentage change
-  messageGrowth: number; // percentage change
-}
-
-export interface GrowthMetrics {
-  period: 'day' | 'week' | 'month';
-  data: Array<{
-    date: string;
-    members: number;
-    messages: number;
-    joins: number;
-    leaves: number;
-  }>;
-}
-
-export interface ChannelActivity {
-  channelId: string;
-  channelName: string;
-  messageCount: number;
-  uniqueUsers: number;
-  averagePerDay: number;
-}
-
-export interface MemberActivity {
-  userId: string;
-  username: string;
-  messageCount: number;
-  lastActive: Date;
-  joinedAt: Date;
-}
-
-export interface ContentInsights {
-  topChannels: ChannelActivity[];
-  topMembers: MemberActivity[];
-  peakHours: Array<{
-    hour: number;
-    messageCount: number;
-  }>;
-  peakDays: Array<{
-    day: string;
-    messageCount: number;
-  }>;
-}
-
 // Configuration snapshot types. New captures contain config only; optional
 // legacy fields keep existing guild_backups rows readable.
 export interface ConfigurationSnapshot {
@@ -282,48 +173,6 @@ export interface ConfigurationSnapshotListItem {
   size: number;
   createdAt: Date;
   createdBy?: string;
-}
-
-export interface TicketPanel {
-  id: number;
-  guildId: string;
-  name: string;
-  style: 'channel' | 'thread';
-  panelType: 'buttons' | 'dropdown';
-  panelChannelId?: string;
-  panelMessageId?: string;
-  categoryOpenId?: string;
-  categoryClosedId?: string;
-  overflowCategoryId?: string;
-  channelNameTemplate: string;
-  categories?: TicketCategory[];
-  createdAt: Date;
-}
-
-export interface TicketCategory {
-  id: number;
-  panelId: number;
-  guildId: string;
-  name: string;
-  emoji?: string;
-  description?: string;
-  supportRoleIds: string[];
-  observerRoleIds: string[];
-  position: number;
-  formFields?: TicketFormField[];
-  createdAt: Date;
-}
-
-export interface TicketFormField {
-  id: number;
-  categoryId: number;
-  label: string;
-  placeholder?: string;
-  minLength: number;
-  maxLength: number;
-  style: 'short' | 'paragraph';
-  required: boolean;
-  position: number;
 }
 
 export interface TicketConfig {

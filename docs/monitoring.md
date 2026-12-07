@@ -9,7 +9,6 @@ it.
 | Endpoint | Meaning |
 |---|---|
 | `GET /health` | Liveness. 200 whenever the process is up. |
-| `GET /health/live` | Same, plus pid and memory. |
 | `GET /health/ready` | Readiness. 503 if Postgres or Redis do not answer. |
 | `GET /health/status` | **Operational judgement.** See below. |
 | `GET /health/detailed` | Process internals. Bot-owner only. |
@@ -104,11 +103,3 @@ to a failure that actually happened and was silent at the time:
 - the scheduler heartbeat stopping while the API itself remained healthy
 - nginx holding a stale backend IP, 502ing every API and auth request for 37
   hours while the backend itself reported healthy
-
-## Sentry
-
-`initSentry()` runs in both processes but **`SENTRY_DSN` is not set**, so
-exception tracking is inert — the log line `[Sentry] SENTRY_DSN not set — error
-tracking disabled` confirms it on every boot. Set `SENTRY_DSN` in `.env` to turn
-it on. Until then, unhandled errors exist only in `docker compose logs`, which
-nothing watches.

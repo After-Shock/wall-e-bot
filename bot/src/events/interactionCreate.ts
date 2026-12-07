@@ -31,7 +31,6 @@ const COOLDOWN_CATEGORIES: Record<string, number> = {
   
   // Admin commands - prevent spam
   'setup': 10,
-  'customcommand': 5,
   'reactionrole': 5,
   
   // Utility commands - standard cooldown

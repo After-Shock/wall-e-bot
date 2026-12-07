@@ -1,90 +1,16 @@
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import { ArrowLeft, Save, Shield, Bot, Settings, Loader2, Image, Activity } from 'lucide-react';
+import { ArrowLeft, Save, Shield, Bot, Loader2, Image, Activity } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-
-interface ModulesConfig {
-  moderation: boolean;
-  automod: boolean;
-  leveling: boolean;
-  welcome: boolean;
-  logging: boolean;
-  reactionRoles: boolean;
-  customCommands: boolean;
-}
-
-interface GuildConfig {
-  guild_id: string;
-  config: {
-    prefix: string;
-    modules: ModulesConfig;
-    welcome: {
-      enabled: boolean;
-      channelId?: string;
-      message: string;
-    };
-    leveling: {
-      enabled: boolean;
-      xpPerMessage: { min: number; max: number };
-    };
-  };
-}
-
-interface ConfigUpdate {
-  prefix?: string;
-  modules?: Partial<ModulesConfig>;
-}
-
-const supportedModuleKeys: Array<keyof ModulesConfig> = [
-  'moderation',
-  'automod',
-  'leveling',
-  'welcome',
-  'logging',
-  'reactionRoles',
-  'customCommands',
-];
 
 export default function GuildPage() {
   const { guildId } = useParams<{ guildId: string }>();
-  const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState('general');
-
-  const { data: config, isLoading } = useQuery({
-    queryKey: ['guild', guildId],
-    queryFn: async () => {
-      const response = await api.get<GuildConfig>(`/api/guilds/${guildId}`);
-      return response.data;
-    },
-  });
-
-const updateMutation = useMutation({
-    mutationFn: async (updates: ConfigUpdate) => {
-      const response = await api.patch<{ success: true; data: GuildConfig['config']; warning?: string }>(
-        `/api/guilds/${guildId}`,
-        updates,
-      );
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guild', guildId] });
-    },
-  });
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-discord-blurple"></div>
-      </div>
-    );
-  }
+  const [activeTab, setActiveTab] = useState('customization');
 
   const tabs = [
-    { id: 'general', label: 'General', icon: Settings },
     { id: 'customization', label: 'Customization', icon: Bot },
     { id: 'access', label: 'Access', icon: Shield },
   ];
@@ -123,36 +49,6 @@ const updateMutation = useMutation({
         {/* Content */}
         <div className="flex-1">
           <div className="card">
-            {activeTab === 'general' && (
-              <div>
-                <h2 className="text-xl font-semibold mb-6">General Settings</h2>
-
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="font-medium mb-4">Enabled Modules</h3>
-                    <div className="space-y-3">
-                      {supportedModuleKeys.map((key) => {
-                        const enabled = config?.config?.modules?.[key] ?? false;
-                        return (
-                          <label key={key} className="flex items-center justify-between">
-                            <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
-                            <Switch checked={enabled} onCheckedChange={() => {
-                                updateMutation.mutate({
-                                  modules: { [key]: !enabled },
-                                });
-                              }} />
-                          </label>
-                        );
-                      })}
-                    </div>
-                    {updateMutation.data?.warning && (
-                      <p className="mt-3 text-sm text-yellow-400">{updateMutation.data.warning}</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
             {activeTab === 'customization' && (
               <CustomizationTab guildId={guildId!} />
             )}

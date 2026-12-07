@@ -7,12 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 const CATEGORIES = [
-  { key: 'general',    emoji: '⚙️', name: 'General',         desc: 'Prefix, language, timezone, welcome, leveling' },
+  { key: 'general',    emoji: '⚙️', name: 'General',         desc: 'Prefix, welcome, leveling' },
   { key: 'moderation', emoji: '🛡️', name: 'Moderation',      desc: 'Moderation, automod, spam, word and link filters' },
   { key: 'commands',   emoji: '🤖', name: 'Custom Commands',  desc: 'Commands & groups, triggers, responses' },
-  { key: 'roles',      emoji: '🎭', name: 'Roles',            desc: 'Auto roles (reaction roles not copied)' },
   { key: 'tickets',    emoji: '🎫', name: 'Tickets',          desc: 'Panels, categories, forms, ticket config' },
-  { key: 'automation', emoji: '⏰', name: 'Automation',       desc: 'Scheduled messages, auto-delete channels' },
 ] as const;
 
 type CategoryKey = typeof CATEGORIES[number]['key'];
@@ -143,8 +141,7 @@ export default function SyncModal({ guildId, sourceGuildId, sourceName, onClose 
             <div className="mx-6 mb-4 flex gap-2 items-start p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
               <AlertTriangle className="w-4 h-4 text-yellow-400 mt-0.5 shrink-0" />
               <p className="text-[11px] text-yellow-300 leading-snug">
-                Channel and role assignments will be cleared where possible — you'll need to reassign them after syncing.
-                Scheduled messages and auto-delete channels retain their channel IDs and must be reconfigured manually.
+                Channel and role assignments are cleared automatically — you'll need to reassign them in this server after syncing.
               </p>
             </div>
 

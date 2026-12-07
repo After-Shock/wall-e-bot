@@ -11,10 +11,6 @@ commandGroupsRouter.use(requireAuth, requireGuildAccess);
 const GroupSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional().nullable(),
-  allowed_roles: z.array(z.string()).default([]),
-  allowed_channels: z.array(z.string()).default([]),
-  ignore_roles: z.array(z.string()).default([]),
-  ignore_channels: z.array(z.string()).default([]),
   position: z.number().int().min(0).default(0),
 });
 
@@ -39,13 +35,10 @@ commandGroupsRouter.post('/', asyncHandler(async (req, res) => {
   const d = parsed.data;
 
   const result = await db.query(
-    `INSERT INTO command_groups
-       (guild_id, name, description, allowed_roles, allowed_channels,
-        ignore_roles, ignore_channels, position)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `INSERT INTO command_groups (guild_id, name, description, position)
+     VALUES ($1,$2,$3,$4)
      RETURNING *`,
-    [guildId, d.name, d.description ?? null, d.allowed_roles, d.allowed_channels,
-     d.ignore_roles, d.ignore_channels, d.position],
+    [guildId, d.name, d.description ?? null, d.position],
   );
   res.status(201).json(result.rows[0]);
 }));
