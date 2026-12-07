@@ -265,3 +265,21 @@ describe('AutoModService', () => {
     expect(embed.fields).toContainEqual({ name: 'Triggered By', value: '`BadWord`' });
   });
 });
+
+describe('matchesBlockedWord', () => {
+  it.each([
+    ['anal', 'please analyze this', false],
+    ['anal', 'my analysis is done', false],
+    ['anal', 'canal boat', false],
+    ['anal', 'that was anal.', true],
+    ['anal', 'ANAL', true],
+    ['bad word', 'such a Bad Word!', true],
+    ['fuck*', 'fucking hell', true],
+    ['fuck*', 'unfucking', false],
+    ['fuck', 'fucking hell', false],
+    ['*', 'anything', false],
+  ])('%s vs %s → %s', async (word, content, expected) => {
+    const { matchesBlockedWord } = await import('../../src/services/AutoModService.js');
+    expect(matchesBlockedWord(content, word)).toBe(expected);
+  });
+});

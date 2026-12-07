@@ -54,10 +54,8 @@ export class AutoModService {
   private async checkWordFilter(message: Message, config: AutoModConfig): Promise<boolean> {
     if (!config.wordFilter?.enabled || !config.wordFilter.words.length) return false;
 
-    const content = message.content.toLowerCase();
-    const matchedWord = config.wordFilter.words.find(word =>
-      content.includes(word.toLowerCase()),
-    );
+    const content = message.content;
+    const matchedWord = config.wordFilter.words.find(word => matchesBlockedWord(content, word));
 
     if (matchedWord) {
       return this.takeAction(
@@ -218,4 +216,16 @@ export class AutoModService {
 
     return config?.automod ?? null;
   }
+}
+
+/**
+ * Whole-word match, case-insensitive, so "anal" no longer hits "analyze".
+ * A trailing `*` opts into prefix matching ("fuck*" catches "fucking").
+ */
+export function matchesBlockedWord(content: string, word: string): boolean {
+  const prefix = word.endsWith('*');
+  const body = (prefix ? word.slice(0, -1) : word).trim();
+  if (!body) return false;
+  const escaped = body.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${prefix ? '' : '(?![\\p{L}\\p{N}])'}`, 'iu').test(content);
 }
