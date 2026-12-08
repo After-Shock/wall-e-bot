@@ -108,6 +108,7 @@ export function stripServerIds<T extends object>(obj: T): T {
 }
 
 export * from './customCommandSecurity.js';
+export * from './parseCembed.js';
 
 /**
  * Parse a BOT_OWNER_ID env value into a list of Discord user IDs.

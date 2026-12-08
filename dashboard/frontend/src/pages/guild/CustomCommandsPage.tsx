@@ -5,6 +5,7 @@ import { history, defaultKeymap, historyKeymap } from '@codemirror/commands';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { parseCembed } from '@wall-e/shared';
 import { api } from '../../services/api';
 import {
   Terminal, Plus, Trash2, Search, Save, Edit, Info, ChevronDown, ChevronRight,
@@ -268,95 +269,6 @@ function EmbedPreview({ text, color }: { text: string; color: string | null }) {
       </div>
     </div>
   );
-}
-
-// ─── YAGPDB Embed Importer ────────────────────────────────────────────────────
-
-interface EmbedField {
-  name: string;
-  value: string;
-  inline?: boolean;
-}
-
-interface EmbedData {
-  title?: string;
-  description?: string;
-  color?: number;
-  url?: string;
-  fields?: EmbedField[];
-  author?: { name: string; icon_url?: string; url?: string };
-  footer?: { text: string; icon_url?: string };
-  thumbnail?: string;
-  image?: string;
-}
-
-// String token: quoted string that handles escape sequences (including ) { } [ ] inside quotes)
-const _STR_TOK = '"(?:[^"\\\\]|\\\\.)*"';
-// Bare value token: boolean or number
-const _BARE_TOK = '(?:true|false|-?\\d+(?:\\.\\d+)?)';
-// One sdict KV pair: <ws> "key" <ws> value
-const _SDICT_KV = `(?:\\s+${_STR_TOK}\\s+(?:${_STR_TOK}|${_BARE_TOK}))`;
-// JSON object (string-aware, handles special chars inside strings)
-const _OBJ_TOK = `\\{(?:[^{}"']|${_STR_TOK})*\\}`;
-// JSON array (string-aware)
-const _ARR_TOK = `\\[(?:[^\\[\\]"']|${_STR_TOK})*\\]`;
-
-const _SDICT_RE = new RegExp(`\\(sdict(${_SDICT_KV}+)\\s*\\)`, 'g');
-const _SDICT_KV_RE = new RegExp(`"([^"]+)"\\s+(${_STR_TOK}|${_BARE_TOK})`, 'g');
-const _CSLICE_RE = new RegExp(`\\(cslice((?:\\s*${_OBJ_TOK})+)\\s*\\)`, 'g');
-const _OBJ_RE = new RegExp(_OBJ_TOK, 'g');
-const _PAIR_RE = new RegExp(`"([^"]+)"\\s+(${_STR_TOK}|\\d+|true|false|${_ARR_TOK}|${_OBJ_TOK})`, 'g');
-
-function parseCembed(code: string): EmbedData | null {
-  try {
-    const cembedMatch = code.match(/cembed\s+([\s\S]*?)(?:\n\s*\}\}|$)/);
-    if (!cembedMatch) return null;
-    let body = cembedMatch[1].trim();
-
-    // Replace (sdict "k" v ...) with {"k": v, ...}
-    // The explicit KV pattern means ) inside string values never terminates the match early
-    body = body.replace(_SDICT_RE, (_match, inner) => {
-      const kvPairs: string[] = [];
-      let kv: RegExpExecArray | null;
-      _SDICT_KV_RE.lastIndex = 0;
-      while ((kv = _SDICT_KV_RE.exec(inner)) !== null) {
-        kvPairs.push(`"${kv[1]}": ${kv[2]}`);
-      }
-      return `{${kvPairs.join(', ')}}`;
-    });
-
-    // Replace (cslice {...} ...) with [{...}, ...]
-    // String-aware object pattern so ) inside string values doesn't end the match early
-    body = body.replace(_CSLICE_RE, (_match, inner) => {
-      const items = inner.trim().match(_OBJ_RE) ?? [];
-      return `[${items.join(', ')}]`;
-    });
-
-    // Extract top-level key-value pairs
-    // String-aware array/object patterns so ] or } inside string values don't terminate early
-    const jsonPairs: string[] = [];
-    let m: RegExpExecArray | null;
-    _PAIR_RE.lastIndex = 0;
-    while ((m = _PAIR_RE.exec(body)) !== null) {
-      jsonPairs.push(`"${m[1]}": ${m[2]}`);
-    }
-
-    if (jsonPairs.length === 0) return null;
-
-    const parsed = JSON.parse(`{${jsonPairs.join(', ')}}`);
-
-    if (parsed.fields && Array.isArray(parsed.fields)) {
-      parsed.fields = parsed.fields.map((f: Record<string, unknown>) => ({
-        name: String(f.name ?? ''),
-        value: String(f.value ?? ''),
-        inline: Boolean(f.inline ?? false),
-      }));
-    }
-
-    return parsed as EmbedData;
-  } catch {
-    return null;
-  }
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────

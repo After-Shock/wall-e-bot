@@ -18,4 +18,76 @@ describe('parseCembed', () => {
       footer: { text: 'Moderation' },
     });
   });
+
+  it('parses Go raw backtick string literals with newlines, quotes, and parens', () => {
+    const code = [
+      '{{ $embed := cembed',
+      '    "title" "🚀 Getting Set Up on Sullyflix (sullyflix-com)"',
+      '    "description" `**Invite Link:** https://example.com/signup?invite=CODE',
+      '',
+      '1️⃣ Open the **"Sullyflix ID"** email (Face ID or fingerprint).',
+      '2️⃣ **Never use "Sign in with a password".**`',
+      '    "color" 5793266',
+      '}}',
+      '{{ sendMessage nil $embed }}',
+    ].join('\n');
+
+    expect(parseCembed(code)).toEqual({
+      title: '🚀 Getting Set Up on Sullyflix (sullyflix-com)',
+      description: [
+        '**Invite Link:** https://example.com/signup?invite=CODE',
+        '',
+        '1️⃣ Open the **"Sullyflix ID"** email (Face ID or fingerprint).',
+        '2️⃣ **Never use "Sign in with a password".**',
+      ].join('\n'),
+      color: 5793266,
+    });
+  });
+
+  it('parses raw backtick strings inside sdict fields, cslice, and joinStr', () => {
+    const code = [
+      '{{ $embed := cembed',
+      '    "title" `Guide`',
+      '    "description" (joinStr "\\n" `Line "1"` `Line 2`)',
+      '    "fields" (cslice',
+      '        (sdict "name" "Step 1" "value" `Use [this](https://example.com) and (confirm)',
+      'Done!` "inline" false)',
+      '    )',
+      '}}',
+    ].join('\n');
+
+    expect(parseCembed(code)).toEqual({
+      title: 'Guide',
+      description: 'Line "1"\nLine 2',
+      fields: [
+        {
+          name: 'Step 1',
+          value: 'Use [this](https://example.com) and (confirm)\nDone!',
+          inline: false,
+        },
+      ],
+    });
+  });
+
+  it('preserves Discord inline-code backticks inside double-quoted strings', () => {
+    const code = `{{ $embed := cembed
+    "title" "Help"
+    "description" "Run \`!help\` or \`!setup\` in chat"
+}}`;
+
+    expect(parseCembed(code)).toEqual({
+      title: 'Help',
+      description: 'Run `!help` or `!setup` in chat',
+    });
+  });
+
+  it('normalizes CRLF and handles closing braces inside raw backtick strings', () => {
+    const code = '{{ $embed := cembed\r\n    "title" "Test"\r\n    "description" `Line 1\r\n}}\r\nLine 2`\r\n    "color" 123\r\n}}';
+
+    expect(parseCembed(code)).toEqual({
+      title: 'Test',
+      description: 'Line 1\n}}\nLine 2',
+      color: 123,
+    });
+  });
 });
