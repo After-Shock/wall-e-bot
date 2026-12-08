@@ -7,10 +7,52 @@ import {
   ButtonBuilder,
   ButtonStyle,
   StringSelectMenuBuilder,
+  type Guild,
 } from 'discord.js';
 import type { Command } from '../../structures/Command.js';
+import type { WallEClient } from '../../structures/Client.js';
 import { successEmbed, errorEmbed } from '../../utils/embeds.js';
 import { COLORS } from '@wall-e/shared';
+
+type RoleRow = { role_id: string; label: string; emoji: string };
+
+/** Message components for a reaction-role message's current roles ([] clears them). */
+export function buildComponents(type: string, roles: RoleRow[]) {
+  if (roles.length === 0) return [];
+  if (type === 'dropdown') {
+    const select = new StringSelectMenuBuilder()
+      .setCustomId('rr_select')
+      .setPlaceholder('Select roles...')
+      .setMinValues(0)
+      .setMaxValues(roles.length)
+      .addOptions(roles.map(r => ({ label: r.label, value: r.role_id, emoji: r.emoji })));
+    return [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)];
+  }
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
+  roles.forEach((r, i) => {
+    if (i % 5 === 0) rows.push(new ActionRowBuilder<ButtonBuilder>());
+    rows[rows.length - 1].addComponents(
+      new ButtonBuilder()
+        .setCustomId(`rr_${r.role_id}`)
+        .setLabel(r.label)
+        .setEmoji(r.emoji)
+        .setStyle(ButtonStyle.Secondary),
+    );
+  });
+  return rows;
+}
+
+/** Redraw the Discord message from the DB so it matches reaction_roles exactly. */
+async function syncMessage(client: WallEClient, guild: Guild, rr: { channel_id: string; message_id: string; type: string }) {
+  const roles = await client.db.pool.query(
+    'SELECT * FROM reaction_roles WHERE message_id = $1 ORDER BY id',
+    [rr.message_id],
+  );
+  const channel = await guild.channels.fetch(rr.channel_id);
+  if (!channel?.isTextBased()) return;
+  const message = await channel.messages.fetch(rr.message_id);
+  await message.edit({ components: buildComponents(rr.type, roles.rows) });
+}
 
 const command: Command = {
   data: new SlashCommandBuilder()
@@ -151,7 +193,12 @@ const command: Command = {
           return;
         }
 
-        // Add to database
+        // Re-adding a role replaces its old button (edit emoji/label); two buttons for one
+        // role would share custom_id rr_<role> and Discord rejects the whole message edit.
+        await client.db.pool.query(
+          'DELETE FROM reaction_roles WHERE message_id = $1 AND role_id = $2',
+          [messageId, role.id],
+        );
         await client.db.pool.query(
           `INSERT INTO reaction_roles (guild_id, channel_id, message_id, emoji, role_id, label)
            VALUES ($1, $2, $3, $4, $5, $6)
@@ -159,57 +206,7 @@ const command: Command = {
           [interaction.guild!.id, rr.channel_id, messageId, emoji, role.id, label],
         );
 
-        // Get all roles for this message
-        const allRoles = await client.db.pool.query(
-          'SELECT * FROM reaction_roles WHERE message_id = $1',
-          [messageId],
-        );
-
-        // Update the message
-        const channel = await interaction.guild!.channels.fetch(rr.channel_id);
-        if (channel?.isTextBased()) {
-          const message = await channel.messages.fetch(messageId);
-          
-          if (rr.type === 'buttons') {
-            const rows: ActionRowBuilder<ButtonBuilder>[] = [];
-            let currentRow = new ActionRowBuilder<ButtonBuilder>();
-            
-            for (const r of allRoles.rows) {
-              if (currentRow.components.length >= 5) {
-                rows.push(currentRow);
-                currentRow = new ActionRowBuilder<ButtonBuilder>();
-              }
-              
-              currentRow.addComponents(
-                new ButtonBuilder()
-                  .setCustomId(`rr_${r.role_id}`)
-                  .setLabel(r.label)
-                  .setEmoji(r.emoji)
-                  .setStyle(ButtonStyle.Secondary),
-              );
-            }
-            
-            if (currentRow.components.length > 0) {
-              rows.push(currentRow);
-            }
-
-            await message.edit({ components: rows });
-          } else if (rr.type === 'dropdown') {
-            const select = new StringSelectMenuBuilder()
-              .setCustomId('rr_select')
-              .setPlaceholder('Select roles...')
-              .setMinValues(0)
-              .setMaxValues(allRoles.rows.length)
-              .addOptions(allRoles.rows.map(r => ({
-                label: r.label,
-                value: r.role_id,
-                emoji: r.emoji,
-              })));
-
-            const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
-            await message.edit({ components: [row] });
-          }
-        }
+        await syncMessage(client, interaction.guild!, { ...rr, message_id: messageId });
 
         await interaction.reply({
           embeds: [successEmbed('Role Added', `Added ${role} with ${emoji} to the reaction role message.`)],
@@ -233,6 +230,15 @@ const command: Command = {
             ephemeral: true,
           });
           return;
+        }
+
+        // Without this the button stayed on the message (and kept toggling the role).
+        const rrMessage = await client.db.pool.query(
+          'SELECT * FROM reaction_role_messages WHERE guild_id = $1 AND message_id = $2',
+          [interaction.guild!.id, messageId],
+        );
+        if (rrMessage.rows[0]) {
+          await syncMessage(client, interaction.guild!, { ...rrMessage.rows[0], message_id: messageId });
         }
 
         await interaction.reply({
