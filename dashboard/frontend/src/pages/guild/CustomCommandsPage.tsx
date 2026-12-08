@@ -245,6 +245,10 @@ const PREVIEW_PLACEHOLDERS: Record<string, string> = {
   '{{args.[0]}}': 'arg1',
 };
 
+function parseCembedPreview(raw: string) {
+  return parseCembed(raw.replace(/\.User\.Mention\b/g, JSON.stringify('@ExampleUser')));
+}
+
 function previewText(template: string): string {
   let result = template;
   for (const [token, value] of Object.entries(PREVIEW_PLACEHOLDERS)) {
@@ -644,7 +648,7 @@ export default function CustomCommandsPage() {
               {(() => {
                 const raw = (editingCommand.responses ?? [''])[0];
                 if (!raw.trim()) return null;
-                const embed = parseCembed(raw);
+                const embed = parseCembedPreview(raw);
                 if (!embed) return <p className="text-xs text-discord-light">Could not parse embed — ensure it starts with <code>cembed</code> and uses valid YAGPDB syntax (quoted keys, sdict/cslice for nested values)</p>;
                 const borderColor = embed.color != null ? '#' + embed.color.toString(16).padStart(6, '0') : '#5865F2';
                 return (
@@ -913,7 +917,7 @@ export default function CustomCommandsPage() {
             <Button variant="secondary" onClick={() => { setEditingCommand(null); setSaveError(null); }}>Cancel</Button>
             <Button
               onClick={saveCommand}
-              disabled={!editingCommand.name || (editingCommand.cembed_response ? !parseCembed((editingCommand.responses ?? [''])[0] ?? '') : !(editingCommand.responses?.some(r => r.trim()))) || isSaving}
+              disabled={!editingCommand.name || (editingCommand.cembed_response ? !parseCembedPreview((editingCommand.responses ?? [''])[0] ?? '') : !(editingCommand.responses?.some(r => r.trim()))) || isSaving}
               className="flex items-center gap-2 disabled:opacity-50"
             >
               <Save className="w-4 h-4" />

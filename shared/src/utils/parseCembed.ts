@@ -22,6 +22,7 @@ const STR_TOK = '"(?:[^"\\\\]|\\\\.)*"';
 const STRING_OR_RAW_RE = new RegExp(`${STR_TOK}|\`[^\`]*\``, 'g');
 // Bare value token: boolean or number
 const BARE_TOK = '(?:true|false|-?\\d+(?:\\.\\d+)?)';
+const PRINTF_ARG_TOK = `(?:${STR_TOK}|${BARE_TOK})`;
 // One sdict KV pair: <ws> "key" <ws> value
 const SDICT_KV = `(?:\\s+${STR_TOK}\\s+(?:${STR_TOK}|${BARE_TOK}))`;
 // JSON object (string-aware, handles special chars inside strings)
@@ -30,6 +31,8 @@ const OBJ_TOK = `\\{(?:[^{}"']|${STR_TOK})*\\}`;
 const ARR_TOK = `\\[(?:[^\\[\\]"']|${STR_TOK})*\\]`;
 
 const JOINSTR_RE = new RegExp(`\\(joinStr\\s+(${STR_TOK})((?:\\s+${STR_TOK})*)\\s*\\)`, 'g');
+const PRINTF_RE = new RegExp(`\\(printf\\s+(${STR_TOK})((?:\\s+${PRINTF_ARG_TOK})*)\\s*\\)`, 'g');
+const PRINTF_ARG_RE = new RegExp(PRINTF_ARG_TOK, 'g');
 const STR_RE = new RegExp(STR_TOK, 'g');
 const SDICT_RE = new RegExp(`\\(sdict(${SDICT_KV}+)\\s*\\)`, 'g');
 const SDICT_KV_RE = new RegExp(`"([^"]+)"\\s+(${STR_TOK}|${BARE_TOK})`, 'g');
@@ -56,6 +59,18 @@ export function parseCembed(code: string): EmbedData | null {
     body = body.replace(JOINSTR_RE, (_match, sep, inner) => {
       const parts = (inner.match(STR_RE) ?? []).map((t: string) => JSON.parse(t) as string);
       return JSON.stringify(parts.join(JSON.parse(sep)));
+    });
+
+    // Replace (printf "fmt" arg1 arg2 ...) with the formatted string
+    body = body.replace(PRINTF_RE, (_match, fmtToken, inner) => {
+      const fmt = JSON.parse(fmtToken) as string;
+      const args = (inner.match(PRINTF_ARG_RE) ?? []).map((t: string) => String(JSON.parse(t)));
+      let idx = 0;
+      const formatted = fmt.replace(/%(?:%|[+\-# 0]*(?:\d+)?(?:\.\d+)?[a-zA-Z])/g, (verb) => {
+        if (verb === '%%') return '%';
+        return idx < args.length ? args[idx++] : verb;
+      });
+      return JSON.stringify(formatted);
     });
 
     // Replace (sdict "k" v ...) with {"k": v, ...}

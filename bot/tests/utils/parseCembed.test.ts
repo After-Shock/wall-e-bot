@@ -90,4 +90,23 @@ describe('parseCembed', () => {
       color: 123,
     });
   });
+
+  it('formats printf descriptions with strings, numbers, inline backticks, and escaped percent', () => {
+    const code = `{{ $embed := cembed
+    "title" "Setup (incubus-net)"
+    "description" (printf "%s\\n\\n%s\\n100%% ready (%d)"
+        "**Invite Code:** \`SERV-GW6A2-2FWYA\`"
+        "Open the **\\"Sullyflix ID\\"** email."
+        2026
+    )
+    "color" 15158332
+}}
+{{ sendMessage nil $embed }}`;
+
+    expect(parseCembed(code)).toEqual({
+      title: 'Setup (incubus-net)',
+      description: '**Invite Code:** `SERV-GW6A2-2FWYA`\n\nOpen the **"Sullyflix ID"** email.\n100% ready (2026)',
+      color: 15158332,
+    });
+  });
 });
