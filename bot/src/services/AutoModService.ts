@@ -3,6 +3,15 @@ import type { WallEClient } from '../structures/Client.js';
 import { COLORS, normalizeHostname, type AutoModConfig } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
 import { pickWordFilterTip } from '../utils/wordFilterTips.js';
+import {
+  findAllBlockedWords,
+  findBlockedWordMatch,
+  matchesBlockedWord,
+  suggestWordFilterRephrase,
+} from '../utils/wordFilterRephrase.js';
+import type { ModerationDmDetails } from './ModerationService.js';
+
+export { findBlockedWordMatch, matchesBlockedWord };
 
 export class AutoModService {
   constructor(private client: WallEClient) {}
@@ -54,15 +63,22 @@ export class AutoModService {
     if (!config.wordFilter?.enabled || !config.wordFilter.words.length) return false;
 
     const content = message.content;
-    const matchedWord = config.wordFilter.words.find(word => matchesBlockedWord(content, word));
+    const { firstRule, caughtWords } = findAllBlockedWords(content, config.wordFilter.words);
 
-    if (matchedWord) {
+    if (firstRule && caughtWords.length > 0) {
+      const rephrase = suggestWordFilterRephrase(content, config.wordFilter.words, caughtWords);
       return this.takeAction(
         message,
         config.wordFilter.action,
         'Blocked word detected',
         config.wordFilter.muteDuration,
-        matchedWord,
+        firstRule,
+        {
+          caughtWords,
+          originalMessage: content,
+          suggestedRephrase: rephrase.text,
+          suggestedRephraseIsGuidance: rephrase.isGuidance,
+        },
       );
     }
 
@@ -104,7 +120,8 @@ export class AutoModService {
     action: string,
     reason: string,
     muteDuration?: number,
-    trigger?: string, // mod-log only; kept out of the user-facing reason
+    trigger?: string, // filter rule for mod-log
+    wordFilterDm?: Omit<ModerationDmDetails, 'note'>,
   ): Promise<boolean> {
     if (action !== 'delete' && action !== 'warn' && action !== 'mute') {
       logger.warn(`[AutoMod] Skipping unsupported action "${action}" for guild ${message.guild?.id ?? 'unknown'}`);
@@ -115,8 +132,16 @@ export class AutoModService {
       return false;
     }
 
-    // Only word-filter hits (they carry a trigger) get the supportive tip in the DM.
-    const dmNote = trigger ? pickWordFilterTip(message.guild?.rulesChannelId) : undefined;
+    // Word-filter hits include the caught word(s), original message, rephrase suggestion, and tip in the DM.
+    const dmDetails: ModerationDmDetails | undefined = trigger
+      ? {
+        caughtWords: wordFilterDm?.caughtWords ?? [trigger],
+        originalMessage: wordFilterDm?.originalMessage ?? message.content,
+        suggestedRephrase: wordFilterDm?.suggestedRephrase,
+        suggestedRephraseIsGuidance: wordFilterDm?.suggestedRephraseIsGuidance,
+        note: pickWordFilterTip(message.guild?.rulesChannelId),
+      }
+      : undefined;
 
     try {
       // Always try to delete the message first
@@ -130,7 +155,7 @@ export class AutoModService {
           message.member!,
           message.guild!.members.me!,
           `[AutoMod] ${reason}`,
-          dmNote,
+          dmDetails,
         );
       } else if (action === 'mute') {
         await this.client.moderation.timeout(
@@ -139,7 +164,7 @@ export class AutoModService {
           message.guild!.members.me!,
           muteDuration! * 60 * 1000, // Convert minutes to ms
           `[AutoMod] ${reason}`,
-          dmNote,
+          dmDetails,
         );
       }
 
@@ -195,16 +220,4 @@ export class AutoModService {
 
     return config?.automod ?? null;
   }
-}
-
-/**
- * Whole-word match, case-insensitive, so "anal" no longer hits "analyze".
- * A trailing `*` opts into prefix matching ("fuck*" catches "fucking").
- */
-export function matchesBlockedWord(content: string, word: string): boolean {
-  const prefix = word.endsWith('*');
-  const body = (prefix ? word.slice(0, -1) : word).trim();
-  if (!body) return false;
-  const escaped = body.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${prefix ? '' : '(?![\\p{L}\\p{N}])'}`, 'iu').test(content);
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { AutoModConfig } from '@wall-e/shared';
-import { AutoModService } from '../../src/services/AutoModService.js';
+import { AutoModService, findBlockedWordMatch } from '../../src/services/AutoModService.js';
+import type { ModerationDmDetails } from '../../src/services/ModerationService.js';
 import { logger } from '../../src/utils/logger.js';
 import { WORD_FILTER_TIPS, pickWordFilterTip } from '../../src/utils/wordFilterTips.js';
 
@@ -71,17 +72,29 @@ describe('AutoModService', () => {
     expect(deleteMessage).toHaveBeenCalledTimes(filtered ? 1 : 0);
   });
 
-  it('adds a supportive tip with the rules channel to word-filter warn DMs only', async () => {
+  it('adds caught words, original message, suggested rephrase, and supportive tip to word-filter warn DMs only', async () => {
     const config = baseConfig();
-    config.wordFilter = { enabled: true, words: ['badword'], action: 'warn' };
+    config.wordFilter = { enabled: true, words: ['badword', 'fuck*', 'shit'], action: 'warn' };
     config.linkFilter = { enabled: true, allowedDomains: ['example.com'], action: 'warn' };
-    const { service, message, warn, guild } = buildFixture(config, 'badword');
+    const { service, message, warn, guild } = buildFixture(config, 'this has a badword in it');
     (guild as Record<string, unknown>).rulesChannelId = '1487846575316402348';
 
     await service.handleMessage(message as never);
-    const note = (warn.mock.calls[0] as unknown[])[4] as string;
-    expect(note).toContain('<#1487846575316402348>');
-    expect(WORD_FILTER_TIPS.some(tip => note.startsWith(tip))).toBe(true);
+    const details = (warn.mock.calls[0] as unknown[])[4] as ModerationDmDetails;
+    expect(details.caughtWords).toEqual(['badword']);
+    expect(details.originalMessage).toBe('this has a badword in it');
+    expect(details.suggestedRephrase).toBe('this has a [...] in it');
+    expect(details.suggestedRephraseIsGuidance).toBe(false);
+    expect(details.note).toContain('<#1487846575316402348>');
+    expect(WORD_FILTER_TIPS.some(tip => details.note?.startsWith(tip))).toBe(true);
+
+    warn.mockClear();
+    message.content = 'what a fucking mess with this shit';
+    await service.handleMessage(message as never);
+    const prefixDetails = (warn.mock.calls[0] as unknown[])[4] as ModerationDmDetails;
+    expect(prefixDetails.caughtWords).toEqual(['fucking', 'shit']);
+    expect(prefixDetails.originalMessage).toBe('what a fucking mess with this shit');
+    expect(prefixDetails.suggestedRephrase).toBe('what a really mess with this stuff');
 
     warn.mockClear();
     message.content = 'check https://evil.test/link';
@@ -238,7 +251,7 @@ describe('AutoModService', () => {
   it('retains timed mute behavior', async () => {
     const muteConfig = baseConfig();
     muteConfig.wordFilter = { enabled: true, words: ['blocked'], action: 'mute', muteDuration: 15 };
-    const muted = buildFixture(muteConfig, 'blocked');
+    const muted = buildFixture(muteConfig, 'say blocked here');
     await muted.service.handleMessage(muted.message as never);
     expect(muted.deleteMessage).toHaveBeenCalledTimes(1);
     expect(muted.timeout).toHaveBeenCalledWith(
@@ -247,7 +260,12 @@ describe('AutoModService', () => {
       muted.message.guild.members.me,
       15 * 60 * 1000,
       '[AutoMod] Blocked word detected',
-      expect.stringMatching(/\S/), // supportive DM tip
+      expect.objectContaining({
+        caughtWords: ['blocked'],
+        originalMessage: 'say blocked here',
+        suggestedRephrase: 'say [...] here',
+        note: expect.stringMatching(/\S/),
+      }),
     );
   });
 
@@ -281,5 +299,14 @@ describe('matchesBlockedWord', () => {
   ])('%s vs %s → %s', async (word, content, expected) => {
     const { matchesBlockedWord } = await import('../../src/services/AutoModService.js');
     expect(matchesBlockedWord(content, word)).toBe(expected);
+  });
+
+  it.each([
+    ['anal', 'that was ANAL.', 'ANAL'],
+    ['bad word', 'such a Bad Word!', 'Bad Word'],
+    ['fuck*', 'fucking hell', 'fucking'],
+    ['fuck*', 'unfucking', null],
+  ])('findBlockedWordMatch(%s, %s) → %s', (word, content, expected) => {
+    expect(findBlockedWordMatch(content, word)).toBe(expected);
   });
 });

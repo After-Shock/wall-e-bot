@@ -10,6 +10,72 @@ import type { WallEClient } from '../structures/Client.js';
 import { COLORS, formatDuration } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
 
+export interface ModerationDmDetails {
+  /** Extra supportive/explanatory note shown in the DM (e.g. AutoMod word-filter tip). */
+  note?: string;
+  /** Single word caught by AutoMod's word filter. */
+  caughtWord?: string;
+  /** One or more words caught by AutoMod's word filter. */
+  caughtWords?: string[];
+  /** The user's original message content before deletion. */
+  originalMessage?: string;
+  /** Offline suggested rephrase of the user's message. */
+  suggestedRephrase?: string;
+  /** When true, suggestedRephrase is guidance rather than a direct quoted rewrite. */
+  suggestedRephraseIsGuidance?: boolean;
+}
+
+function truncateField(text: string, maxLen: number): string {
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+}
+
+function formatCaughtWords(words: string[]): string {
+  const formatted = words
+    .map(w => w.trim())
+    .filter(Boolean)
+    .map(w => `\`${truncateField(w.replace(/`/g, "'"), 200)}\``);
+  let out = '';
+  for (const item of formatted) {
+    const next = out ? `${out}, ${item}` : item;
+    if (next.length > 1024) break;
+    out = next;
+  }
+  return out;
+}
+
+function appendDmDetails(embed: EmbedBuilder, dm?: string | ModerationDmDetails): void {
+  if (!dm) return;
+  const details: ModerationDmDetails = typeof dm === 'string' ? { note: dm } : dm;
+
+  const words = details.caughtWords?.length
+    ? details.caughtWords
+    : details.caughtWord
+      ? [details.caughtWord]
+      : [];
+  const formattedWords = formatCaughtWords(words);
+  if (formattedWords) {
+    embed.addFields({
+      name: words.length > 1 ? 'Caught Words' : 'Caught Word',
+      value: formattedWords,
+    });
+  }
+  if (details.originalMessage?.trim()) {
+    embed.addFields({
+      name: 'Original Message',
+      value: `>>> ${truncateField(details.originalMessage, 1020)}`,
+    });
+  }
+  if (details.suggestedRephrase?.trim()) {
+    const value = details.suggestedRephraseIsGuidance
+      ? truncateField(details.suggestedRephrase, 1024)
+      : `>>> ${truncateField(details.suggestedRephrase, 1020)}`;
+    embed.addFields({ name: '✏️ Suggested Rephrase', value });
+  }
+  if (details.note?.trim()) {
+    embed.addFields({ name: '💬 A thought', value: truncateField(details.note, 1024) });
+  }
+}
+
 export class ModerationService {
   constructor(private client: WallEClient) {}
 
@@ -18,7 +84,7 @@ export class ModerationService {
     target: GuildMember | User,
     moderator: GuildMember,
     reason: string,
-    dmNote?: string, // extra DM-only text (e.g. AutoMod word-filter tip)
+    dmDetails?: string | ModerationDmDetails, // extra DM-only context (e.g. AutoMod word-filter details)
   ): Promise<{ success: boolean; warningCount: number; error?: string }> {
     try {
       const warningCount = await this.client.db.addWarning(
@@ -68,7 +134,7 @@ export class ModerationService {
               { name: 'Total Warnings', value: warningCount.toString() },
             )
             .setTimestamp();
-          if (dmNote) dmEmbed.addFields({ name: '💬 A thought', value: dmNote.slice(0, 1024) });
+          appendDmDetails(dmEmbed, dmDetails);
 
           await target.send({ embeds: [dmEmbed] });
         } catch {
@@ -195,7 +261,7 @@ export class ModerationService {
     moderator: GuildMember,
     duration: number, // milliseconds
     reason: string,
-    dmNote?: string, // extra DM-only text (e.g. AutoMod word-filter tip)
+    dmDetails?: string | ModerationDmDetails, // extra DM-only context (e.g. AutoMod word-filter details)
   ): Promise<{ success: boolean; error?: string }> {
     if (!target.moderatable) {
       return { success: false, error: 'Cannot timeout this user' };
@@ -215,7 +281,7 @@ export class ModerationService {
               { name: 'Duration', value: formatDuration(duration) },
             )
             .setTimestamp();
-          if (dmNote) dmEmbed.addFields({ name: '💬 A thought', value: dmNote.slice(0, 1024) });
+          appendDmDetails(dmEmbed, dmDetails);
 
           await target.send({ embeds: [dmEmbed] });
         } catch {
