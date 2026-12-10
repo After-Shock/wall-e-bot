@@ -10,6 +10,16 @@ export default defineConfig({
       '@wall-e/shared': path.resolve(__dirname, '../../shared/src/index.ts'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Stable vendor chunk: changes rarely, so it stays cached across app deploys.
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+        },
+      },
+    },
+  },
   server: {
     port: 3000,
     proxy: {
