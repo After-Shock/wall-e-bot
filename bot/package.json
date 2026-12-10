@@ -25,6 +25,9 @@
     "pg": "^8.11.3",
     "winston": "^3.11.0"
   },
+  "optionalDependencies": {
+    "zlib-sync": "^0.1.10"
+  },
   "devDependencies": {
     "@types/jest": "^29.5.11",
     "@types/pg": "^8.10.9",

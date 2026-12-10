@@ -41,8 +41,13 @@ COPY package*.json ./
 COPY bot/package*.json ./bot/
 COPY shared/package*.json ./shared/
 
-# Install ALL dependencies (including dev) for building
-RUN npm ci
+# Install ALL dependencies (including dev) for building.
+# zlib-sync (optional, native) turns on zlib-stream gateway compression in
+# discord.js; alpine has no compiler, so add one just for this layer. If the
+# build ever fails, npm skips the optional dep and the bot runs uncompressed.
+RUN apk add --no-cache --virtual .gyp python3 make g++ \
+    && npm_config_nodedir=/usr/local npm ci \
+    && apk del .gyp
 
 # Copy source
 COPY shared ./shared
