@@ -44,7 +44,6 @@ export function useGuildConfig<T>(guildId: string | undefined, section: string) 
       return response.data;
     },
     enabled: !!guildId,
-    staleTime: 30000, // Consider data fresh for 30 seconds
     retry: 2,
   });
 
