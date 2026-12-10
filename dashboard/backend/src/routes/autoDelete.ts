@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../db/index.js';
 import { requireAuth, requireGuildAccess } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { patchSchema } from '../utils/patchSchema.js';
 import { redis } from '../redis.js';
 
 export const autoDeleteRouter = Router({ mergeParams: true });
@@ -21,7 +22,7 @@ const AutoDeleteSchema = AutoDeleteBaseSchema.refine(d => d.max_age_hours != nul
   message: 'At least one of max_age_hours or max_messages must be set',
 });
 
-const AutoDeletePatchSchema = AutoDeleteBaseSchema.partial();
+const AutoDeletePatchSchema = patchSchema(AutoDeleteBaseSchema);
 
 const ALLOWED_PATCH_FIELDS = new Set(['max_age_hours', 'max_messages', 'exempt_roles', 'enabled']);
 
@@ -39,7 +40,7 @@ autoDeleteRouter.get('/', asyncHandler(async (req, res) => {
 autoDeleteRouter.post('/', asyncHandler(async (req, res) => {
   const { guildId } = req.params;
   const parsed = AutoDeleteSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.errors[0].message }); return; }
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0].message }); return; }
   const d = parsed.data;
   const result = await db.query(
     `INSERT INTO auto_delete_channels (guild_id, channel_id, max_age_hours, max_messages, exempt_roles, enabled)
@@ -57,7 +58,7 @@ autoDeleteRouter.patch('/:id', asyncHandler(async (req, res) => {
   const { guildId, id } = req.params;
   if (!/^\d+$/.test(id)) { res.status(400).json({ error: 'Invalid id' }); return; }
   const parsed = AutoDeletePatchSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.errors[0].message }); return; }
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0].message }); return; }
   const d = parsed.data;
   const fields = (Object.keys(d) as (keyof typeof d)[]).filter(f => ALLOWED_PATCH_FIELDS.has(f));
   if (fields.length === 0) { res.status(400).json({ error: 'No fields to update' }); return; }

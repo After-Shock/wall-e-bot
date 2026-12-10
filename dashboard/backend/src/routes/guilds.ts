@@ -5,6 +5,7 @@ import { withTimeout } from '../utils/withTimeout.js';
 import { requireAuth, requireGuildAccess, requireGuildAdmin, AuthenticatedRequest, AuthenticatedUser } from '../middleware/auth.js';
 import { logger } from '../utils/logger.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { patchSchema } from '../utils/patchSchema.js';
 import { stripServerIds } from '@wall-e/shared';
 import { rateLimitByGuild, rateLimitByUser, RateLimitPresets } from '../middleware/rateLimit.js';
 import { guildConfigService, validationService } from '../services/index.js';
@@ -164,7 +165,7 @@ guildsRouter.patch(
         res.status(400).json({
           error: 'Validation failed',
           message: 'Invalid configuration data',
-          details: validationResult.error.errors,
+          details: validationResult.error.issues,
         });
         return;
       }
@@ -367,7 +368,7 @@ async function handlePatchConfigSection(
       res.status(400).json({
         error: 'Validation failed',
         message: `Invalid ${section} configuration data`,
-        details: validationResult.error.errors,
+        details: validationResult.error.issues,
       });
       return;
     }
@@ -571,7 +572,7 @@ guildsRouter.patch(
     }
     const changes = validationService.WordChangesSchema.safeParse(wordChanges);
     if (!changes.success) {
-      res.status(400).json({ error: 'Validation failed', message: 'Invalid wordChanges', details: changes.error.errors });
+      res.status(400).json({ error: 'Validation failed', message: 'Invalid wordChanges', details: changes.error.issues });
       return;
     }
     req.body = updates;
@@ -1646,7 +1647,7 @@ guildsRouter.post(
           await client.query('ROLLBACK');
           res.status(400).json({
             error: 'Source server has invalid supported configuration',
-            details: validationResult.error.errors,
+            details: validationResult.error.issues,
           });
           return;
         }
@@ -2359,7 +2360,7 @@ guildsRouter.patch('/:guildId/scheduled-messages/:id', requireAuth, requireGuild
   rateLimitByGuild({ max: 30, windowSeconds: 60 }),
   asyncHandler(async (req, res) => {
     const { guildId, id } = req.params;
-    const parsed = scheduledMessageBody.partial().safeParse(req.body);
+    const parsed = patchSchema(scheduledMessageBody).safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: parsed.error.issues[0].message }); return; }
     const b = parsed.data;
     const channelErr = b.channel_id ? await channelError(b.channel_id, guildId) : null;

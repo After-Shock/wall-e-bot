@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../db/index.js';
 import { requireAuth, requireGuildAccess } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { patchSchema } from '../utils/patchSchema.js';
 
 export const commandGroupsRouter = Router({ mergeParams: true });
 
@@ -29,7 +30,7 @@ commandGroupsRouter.post('/', asyncHandler(async (req, res) => {
   const { guildId } = req.params;
   const parsed = GroupSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Validation failed', details: parsed.error.errors });
+    res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
     return;
   }
   const d = parsed.data;
@@ -46,9 +47,9 @@ commandGroupsRouter.post('/', asyncHandler(async (req, res) => {
 // PATCH /api/guilds/:guildId/command-groups/:groupId
 commandGroupsRouter.patch('/:groupId', asyncHandler(async (req, res) => {
   const { guildId, groupId } = req.params;
-  const parsed = GroupSchema.partial().safeParse(req.body);
+  const parsed = patchSchema(GroupSchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Validation failed', details: parsed.error.errors });
+    res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
     return;
   }
   const d = parsed.data;

@@ -6,6 +6,7 @@ import { db } from '../db/index.js';
 import { redis } from '../redis.js';
 import { requireAuth, requireGuildAccess, type AuthenticatedRequest } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { patchSchema } from '../utils/patchSchema.js';
 import { logger } from '../utils/logger.js';
 import { withTimeout } from '../utils/withTimeout.js';
 
@@ -115,7 +116,7 @@ customCommandsRouter.post('/', asyncHandler(async (req, res) => {
   const { guildId } = req.params;
   const parsed = CommandSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Validation failed', details: parsed.error.errors });
+    res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
     return;
   }
   const d = parsed.data;
@@ -164,9 +165,9 @@ customCommandsRouter.post('/', asyncHandler(async (req, res) => {
 // PATCH /api/guilds/:guildId/custom-commands/:commandId
 customCommandsRouter.patch('/:commandId', asyncHandler(async (req, res) => {
   const { guildId, commandId } = req.params;
-  const parsed = CommandSchema.partial().safeParse(req.body);
+  const parsed = patchSchema(CommandSchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Validation failed', details: parsed.error.errors });
+    res.status(400).json({ error: 'Validation failed', details: parsed.error.issues });
     return;
   }
   const d = parsed.data;
