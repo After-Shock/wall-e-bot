@@ -102,7 +102,7 @@ botRouter.patch('/avatar', requireAuth, requireBotOwner, sensitiveBotRouteLimit,
       maxContentLength: 8 * 1024 * 1024, // 8MB Discord limit
     });
 
-    const contentType = imageRes.headers['content-type'] || 'image/png';
+    const contentType = String(imageRes.headers['content-type'] || 'image/png');
     if (!contentType.startsWith('image/')) {
       res.status(400).json({ error: 'URL does not point to an image' });
       return;
