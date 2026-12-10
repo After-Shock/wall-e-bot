@@ -55,7 +55,6 @@ function ExpiryBadge({ expiresAt, permanent }: { expiresAt: string | null; perma
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
 
   const ownerIds = (import.meta.env.VITE_BOT_OWNER_ID || '').split(',').map((s: string) => s.trim());
   const isOwner = user && ownerIds.includes(user.id);
@@ -71,6 +70,14 @@ export default function AdminPage() {
       </div>
     );
   }
+
+  return <AdminPanel />;
+}
+
+// Hooks live here, not in AdminPage, so they never run after its early return
+// (rules of hooks) and non-owners never fire the admin queries.
+function AdminPanel() {
+  const queryClient = useQueryClient();
 
   const { data: stats } = useQuery<AdminStats>({
     queryKey: ['admin-stats'],
