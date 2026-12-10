@@ -61,7 +61,7 @@ export default function BulkRolePage() {
   const [error, setError] = useState<string | null>(null);
 
   const { data: roles = [] } = useQuery<GuildRole[]>({
-    queryKey: ['roles', guildId],
+    queryKey: ['guild-roles', guildId],
     queryFn: () => api.get(`/api/guilds/${guildId}/roles`).then(r => r.data),
     enabled: !!guildId,
   });
@@ -74,7 +74,7 @@ export default function BulkRolePage() {
     queryKey: ['bulk-role', guildId],
     queryFn: () => api.get(`/api/guilds/${guildId}/bulk-role`).then(r => r.data),
     enabled: !!guildId,
-    refetchInterval: query => (query.state.data ?? []).some(j => ACTIVE.has(j.status)) ? 2000 : false,
+    refetchInterval: query => (query.state.data ?? []).some(j => ACTIVE.has(j.status)) ? 3000 : false,
   });
 
   const roleName = (id: string) => roles.find(r => r.id === id)?.name ?? 'deleted role';

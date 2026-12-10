@@ -26,8 +26,9 @@ export default function DashboardPage() {
       return response.data;
     },
     enabled: !!user,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    // Short staleTime: refocusing the tab after adding the bot elsewhere still refreshes the list,
+    // without refetching on every mount/focus (each call also hits Discord's /users/@me/guilds).
+    staleTime: 30_000,
   });
 
   function openAddBot(url: string) {

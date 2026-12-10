@@ -82,13 +82,11 @@ function AdminPanel() {
   const { data: stats } = useQuery<AdminStats>({
     queryKey: ['admin-stats'],
     queryFn: () => api.get('/api/admin/stats').then(r => r.data),
-    refetchInterval: 30_000,
   });
 
   const { data: guilds, isLoading } = useQuery<AdminGuild[]>({
     queryKey: ['admin-guilds'],
     queryFn: () => api.get('/api/admin/guilds').then(r => r.data),
-    refetchInterval: 30_000,
   });
 
   const approve = useMutation({

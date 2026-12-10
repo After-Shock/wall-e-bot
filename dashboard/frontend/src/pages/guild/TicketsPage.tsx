@@ -509,7 +509,7 @@ export default function TicketsPage() {
   });
 
   const { data: roles = [] } = useQuery<DiscordRole[]>({
-    queryKey: ['roles', guildId],
+    queryKey: ['guild-roles', guildId],
     queryFn: () => api.get(`/api/guilds/${guildId}/roles`).then(r => r.data),
     enabled: !!guildId,
   });
