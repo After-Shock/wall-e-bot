@@ -10,25 +10,24 @@ const ACTIVITY_TYPE_MAP: Record<string, ActivityType> = {
   COMPETING: ActivityType.Competing,
 };
 
+/** Last presence sent, so the 5-minute refresh only sends a gateway op when it changed. */
+let lastPresence = '';
+
 async function applyActivity(client: WallEClient) {
+  let activity = { name: `/help | ${client.guilds.cache.size} servers`, type: ActivityType.Watching };
   try {
     const result = await client.db.pool.query("SELECT value FROM bot_settings WHERE key = 'activity'");
     const setting = result.rows[0]?.value;
     if (setting?.text) {
-      client.user?.setPresence({
-        activities: [{ name: setting.text, type: ACTIVITY_TYPE_MAP[setting.type] ?? ActivityType.Playing }],
-        status: 'online',
-      });
-      return;
+      activity = { name: setting.text, type: ACTIVITY_TYPE_MAP[setting.type] ?? ActivityType.Playing };
     }
   } catch {
     // fall through to default
   }
-  // Default: show server count
-  client.user?.setPresence({
-    activities: [{ name: `/help | ${client.guilds.cache.size} servers`, type: ActivityType.Watching }],
-    status: 'online',
-  });
+  const key = `${activity.type}:${activity.name}`;
+  if (key === lastPresence) return;
+  lastPresence = key;
+  client.user?.setPresence({ activities: [activity], status: 'online' });
 }
 
 export default {
@@ -43,8 +42,13 @@ export default {
 
     await applyActivity(client);
 
-    // Refresh presence every 5 minutes (picks up DB changes and keeps server count current)
+    // Refresh presence every 5 minutes (picks up DB changes and keeps server count current).
     setInterval(() => applyActivity(client), 5 * 60 * 1000);
+    // A fresh session (not a resume) identifies with no presence, so resend it.
+    client.on(Events.ShardReady, () => {
+      lastPresence = '';
+      void applyActivity(client);
+    });
 
     // Sync all current guilds into whitelist as 'approved'
     // (these were added before whitelist existed so we trust them)

@@ -14,7 +14,7 @@ function member(id: string, roleIds: string[], bot = false, add?: jest.Mock<any>
   };
 }
 
-function setup(members: any[], jobOverrides: Record<string, unknown> = {}, statusAfterProgress = 'running') {
+function setup(members: any[], jobOverrides: Record<string, unknown> = {}, statusAfterProgress = 'running', cached = false) {
   const job = {
     id: 1, guild_id: 'g1', role_id: 'r1', operation: 'add', filter_type: 'humans', filter_role_ids: [],
     require_all: false, joined_at: null, notify_channel_id: 'notify', status: 'queued', started_by: 'u1',
@@ -30,11 +30,15 @@ function setup(members: any[], jobOverrides: Record<string, unknown> = {}, statu
   const send = jest.fn<any>().mockResolvedValue(undefined);
   const guild = {
     roles: { cache: new Map([['r1', { name: 'Member', editable: true }]]) },
-    members: { fetch: jest.fn<any>().mockResolvedValue(new Map(members.map(m => [m.id, m]))) },
+    memberCount: members.length,
+    members: {
+      cache: new Map(cached ? members.map(m => [m.id, m]) : []),
+      fetch: jest.fn<any>().mockResolvedValue(new Map(members.map(m => [m.id, m]))),
+    },
     channels: { cache: new Map([['notify', { isTextBased: () => true, send }]]) },
   };
   const client = { db: { pool: { query } }, guilds: { cache: new Map([['g1', guild]]) } } as any;
-  return { service: new BulkRoleService(client), updates, send };
+  return { service: new BulkRoleService(client), updates, send, guild };
 }
 
 const finished = async (service: BulkRoleService) => {
@@ -57,6 +61,17 @@ describe('BulkRoleService', () => {
     expect(bot.roles.add).not.toHaveBeenCalled();
     expect(updates.at(-1)!.params).toEqual([1, 'done', null]);
     expect(send.mock.calls[0][0]).toMatchObject({ allowedMentions: { parse: [] } });
+  });
+
+  it('skips the member fetch when the cache is already complete', async () => {
+    const human = member('h1', []);
+    const { service, guild } = setup([human], {}, 'running', true);
+
+    service.start(1);
+    await finished(service);
+
+    expect(guild.members.fetch).not.toHaveBeenCalled();
+    expect(human.roles.add).toHaveBeenCalled();
   });
 
   it('counts failures and keeps going', async () => {

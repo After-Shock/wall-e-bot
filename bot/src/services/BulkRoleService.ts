@@ -55,7 +55,12 @@ export class BulkRoleService {
     }
 
     try {
-      const members = await guild.members.fetch();
+      // The GuildMembers intent keeps the cache current once it is complete, so
+      // only request the full member list (a gateway chunk stream, ~1KB/member)
+      // when the cache is missing members.
+      const members = guild.members.cache.size >= guild.memberCount
+        ? guild.members.cache
+        : await guild.members.fetch();
       const targets = [...members.values()].filter(member => {
         const view = { bot: member.user.bot, roleIds: [...member.roles.cache.keys()], joinedAt: member.joinedAt };
         return matchesBulkRoleFilter(view, job) && needsChange(view, job);

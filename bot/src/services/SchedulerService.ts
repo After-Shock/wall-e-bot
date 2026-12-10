@@ -13,7 +13,7 @@
  */
 
 import { CronExpressionParser } from 'cron-parser';
-import { TextChannel, EmbedBuilder, ActivityType, Message } from 'discord.js';
+import { TextChannel, EmbedBuilder, Message } from 'discord.js';
 import type { WallEClient } from '../structures/Client.js';
 import { COLORS } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
@@ -57,7 +57,6 @@ export class SchedulerService {
   private started = false;
   private autoCloseInterval: ReturnType<typeof setInterval> | null = null;
   private autoDeleteInterval: ReturnType<typeof setInterval> | null = null;
-  private activityInterval: ReturnType<typeof setInterval> | null = null;
   private offenseExpiryInterval: ReturnType<typeof setInterval> | null = null;
   private autoDeleteSubscriber: import('ioredis').Redis | null = null;
 
@@ -213,10 +212,6 @@ export class SchedulerService {
       }
     });
 
-    // Apply bot activity status every 5 minutes (re-applies after gateway reconnects)
-    this.activityInterval = setInterval(() => { this.applyBotActivity(); }, 5 * 60 * 1000);
-    this.applyBotActivity(); // apply on start
-
     // Await the first durable-work poll so ready never reports a scheduler that
     // has not yet checked work accumulated while this process was offline.
     await this.runGuardedSchedulerTick();
@@ -225,7 +220,7 @@ export class SchedulerService {
 
   /**
    * Stop new timers and await the critical 60-second tick. Low-frequency
-   * maintenance already started by the hour/5-minute timers remains best-effort.
+   * maintenance already started by the hourly timers remains best-effort.
    */
   async stop(): Promise<void> {
     this.started = false;
@@ -245,10 +240,6 @@ export class SchedulerService {
       clearInterval(this.offenseExpiryInterval);
       this.offenseExpiryInterval = null;
     }
-    if (this.activityInterval) {
-      clearInterval(this.activityInterval);
-      this.activityInterval = null;
-    }
     if (this.autoDeleteSubscriber) {
       const subscriber = this.autoDeleteSubscriber;
       this.autoDeleteSubscriber = null;
@@ -261,27 +252,6 @@ export class SchedulerService {
       }
     }
     if (this.schedulerTick) await this.schedulerTick;
-  }
-
-  private async applyBotActivity() {
-    try {
-      const result = await this.client.db.pool.query(
-        "SELECT value FROM bot_settings WHERE key = 'activity'",
-      );
-      const data = result.rows[0]?.value;
-      if (!data?.text) return;
-
-      const typeMap: Record<string, ActivityType> = {
-        PLAYING: ActivityType.Playing,
-        WATCHING: ActivityType.Watching,
-        LISTENING: ActivityType.Listening,
-        COMPETING: ActivityType.Competing,
-      };
-      const activityType = typeMap[data.type] ?? ActivityType.Playing;
-      this.client.user?.setActivity(data.text, { type: activityType });
-    } catch (error) {
-      logger.error('Error applying bot activity:', error);
-    }
   }
 
   private async checkScheduledTasks() {

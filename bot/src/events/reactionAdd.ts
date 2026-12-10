@@ -16,13 +16,9 @@ export default {
     if (user.bot) return;
     if (!reaction.message.guild) return;
 
-    // Fetch partials
-    if (reaction.partial) {
-      try { await reaction.fetch(); } catch { return; }
-    }
-    if (reaction.message.partial) {
-      try { await reaction.message.fetch(); } catch { return; }
-    }
+    // No fetch of partial reactions/messages: only the message/channel/guild IDs
+    // and the emoji are read, and a partial carries all of them. Fetching cost a
+    // REST call for every reaction on an uncached message, command or not.
 
     await handleReactionCommand(client, reaction as MessageReaction, user as User, 'add');
   },
