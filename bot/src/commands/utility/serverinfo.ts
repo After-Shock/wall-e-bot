@@ -12,7 +12,7 @@ const command: Command = {
 
   async execute(client, interaction) {
     const guild = interaction.guild!;
-    await guild.fetch();
+    // Everything below is kept current by the Guilds intent; no REST refetch.
 
     const textChannels = guild.channels.cache.filter(c => c.type === ChannelType.GuildText).size;
     const voiceChannels = guild.channels.cache.filter(c => c.type === ChannelType.GuildVoice).size;

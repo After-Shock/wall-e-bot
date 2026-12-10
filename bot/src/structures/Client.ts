@@ -88,17 +88,18 @@ export class WallEClient extends Client {
       intents: [
         // Only intents something actually handles. Dropped: GuildVoiceStates,
         // GuildInvites, GuildWebhooks, GuildIntegrations,
-        // GuildEmojisAndStickers and GuildModeration — no handler exists for
-        // any of their events, and each one costs gateway traffic and cache.
-        // (Banning still works: that is an API call, not an event.)
+        // GuildEmojisAndStickers, GuildModeration, DirectMessages and
+        // DirectMessageReactions — no handler acts on any of their events
+        // (every message/reaction handler returns early outside a guild), and
+        // each one costs gateway traffic and cache. Banning and sending DMs
+        // still work: those are API calls, not events. Slash commands in DMs
+        // arrive as interactions, which need no intent.
         GatewayIntentBits.Guilds,                    // Guild create/update/delete
         GatewayIntentBits.GuildMembers,              // Member join/leave (privileged)
 
         // Message-related events
         GatewayIntentBits.GuildMessages,             // Messages in guilds
         GatewayIntentBits.GuildMessageReactions,     // Reactions in guilds
-        GatewayIntentBits.DirectMessages,            // DM messages
-        GatewayIntentBits.DirectMessageReactions,    // DM reactions
         GatewayIntentBits.MessageContent,            // Message content (privileged)
       ],
       partials: [
