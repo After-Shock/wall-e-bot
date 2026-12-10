@@ -1,8 +1,5 @@
-import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react';
-import { EditorView, keymap } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
-import { history, defaultKeymap, historyKeymap } from '@codemirror/commands';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import type { CMHandle } from '../../components/CodeMirrorEditor';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { parseCembed } from '@wall-e/shared';
@@ -129,65 +126,7 @@ const TEMPLATE_VARS = [
   { name: '{{date "YYYY-MM-DD"}}', desc: 'Current date' },
 ];
 
-// ─── CodeMirror editor ────────────────────────────────────────────────────────
-
-interface CMHandle { insertAtCursor: (text: string) => void; }
-
-const cmTheme = EditorView.theme({
-  '&': { backgroundColor: 'transparent', color: '#dcddde', fontSize: '13px',
-         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', minHeight: '8rem' },
-  '.cm-content': { padding: '8px', caretColor: '#ffffff' },
-  '&.cm-focused': { outline: 'none' },
-  '.cm-selectionBackground': { backgroundColor: '#5865f2 !important' },
-  '&.cm-focused .cm-selectionBackground': { backgroundColor: '#5865f2 !important' },
-  '.cm-cursor': { borderLeftColor: '#ffffff' },
-});
-
-const CodeMirrorEditor = forwardRef<CMHandle, { value: string; onChange: (v: string) => void }>(
-  function CodeMirrorEditor({ value, onChange }, ref) {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const viewRef = useRef<EditorView | null>(null);
-    const onChangeCb = useCallback((v: string) => onChange(v), [onChange]);
-
-    useImperativeHandle(ref, () => ({
-      insertAtCursor: (text: string) => {
-        const view = viewRef.current;
-        if (!view) return;
-        const { from } = view.state.selection.main;
-        view.dispatch({ changes: { from, insert: text }, selection: { anchor: from + text.length } });
-      },
-    }));
-
-    useEffect(() => {
-      if (!containerRef.current) return;
-      const view = new EditorView({
-        state: EditorState.create({
-          doc: value,
-          extensions: [
-            history(), keymap.of([...defaultKeymap, ...historyKeymap]),
-            EditorView.lineWrapping, oneDark, cmTheme,
-            EditorView.updateListener.of(u => { if (u.docChanged) onChangeCb(u.state.doc.toString()); }),
-          ],
-        }),
-        parent: containerRef.current,
-      });
-      viewRef.current = view;
-      return () => { view.destroy(); viewRef.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    useEffect(() => {
-      const view = viewRef.current;
-      if (!view) return;
-      const current = view.state.doc.toString();
-      if (current !== value) {
-        view.dispatch({ changes: { from: 0, to: current.length, insert: value } });
-      }
-    }, [value]);
-
-    return <div ref={containerRef} className="input w-full min-h-32" style={{ padding: 0 }} />;
-  },
-);
+const CodeMirrorEditor = lazy(() => import('../../components/CodeMirrorEditor'));
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -741,11 +680,13 @@ export default function CustomCommandsPage() {
                         placeholder="Response text… use {{user}} for mentions"
                       />
                     ) : (
-                      <CodeMirrorEditor
-                        ref={el => { editorRefs.current[idx] = el; }}
-                        value={resp}
-                        onChange={v => updateResponse(idx, v)}
-                      />
+                      <Suspense fallback={<div className="input w-full min-h-32" />}>
+                        <CodeMirrorEditor
+                          ref={el => { editorRefs.current[idx] = el; }}
+                          value={resp}
+                          onChange={v => updateResponse(idx, v)}
+                        />
+                      </Suspense>
                     )}
                     <span className={`absolute bottom-1 right-3 text-xs pointer-events-none z-10 ${resp.length >= 19500 ? 'text-red-400' : 'text-discord-light'}`}>
                       {resp.length} / 20000

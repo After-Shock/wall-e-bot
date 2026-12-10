@@ -1,14 +1,16 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 import { Toaster, toast } from 'sonner';
 import App from './App';
-import { ConfirmHost } from './components/ConfirmDialog';
 import { AuthProvider } from './context/AuthContext';
 import { getErrorMessage } from './hooks/useGuildConfig';
 import './styles/globals.css';
+
+// Radix AlertDialog stays out of the entry chunk; confirm() falls back to window.confirm until it mounts.
+const ConfirmHost = lazy(() => import('./components/ConfirmDialog').then(m => ({ default: m.ConfirmHost })));
 
 const queryClient = new QueryClient({
   // Mutations that handle their own errors (inline form errors) opt out by defining onError.
@@ -31,7 +33,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <AuthProvider>
           <App />
-          <ConfirmHost />
+          <Suspense fallback={null}>
+            <ConfirmHost />
+          </Suspense>
           <Toaster theme="dark" position="bottom-right" richColors closeButton />
         </AuthProvider>
       </BrowserRouter>

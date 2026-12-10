@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { Suspense, useState, useEffect, useRef } from 'react';
 import { Outlet, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Bot, LogOut, LayoutDashboard, ShieldAlert } from 'lucide-react';
@@ -144,7 +144,9 @@ export default function Layout() {
       </nav>
 
       <main className="flex-1">
-        <Outlet />
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
       </main>
 
       <footer className="bg-discord-dark border-t border-discord-darker py-6">

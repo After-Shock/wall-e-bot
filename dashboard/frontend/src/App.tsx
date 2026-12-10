@@ -1,35 +1,38 @@
+import { lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
-import GuildLayout from './components/GuildLayout';
 import HomePage from './pages/HomePage';
-import DashboardPage from './pages/DashboardPage';
-import GuildOverviewPage from './pages/GuildOverviewPage';
-import GuildPage from './pages/GuildPage';
-import NotFoundPage from './pages/NotFoundPage';
+
+// Everything except the landing page is route-split; Suspense boundaries live in Layout/GuildLayout.
+const GuildLayout = lazy(() => import('./components/GuildLayout'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const GuildOverviewPage = lazy(() => import('./pages/GuildOverviewPage'));
+const GuildPage = lazy(() => import('./pages/GuildPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 // Guild feature pages
-import WelcomeMessagesPage from './pages/guild/WelcomeMessagesPage';
-import AutoRolesPage from './pages/guild/AutoRolesPage';
-import BulkRolePage from './pages/guild/BulkRolePage';
-import ModerationPage from './pages/guild/ModerationPage';
-import WarningsPage from './pages/guild/WarningsPage';
-import TempBansPage from './pages/guild/TempBansPage';
-import AutoDeletePage from './pages/guild/AutoDeletePage';
-import SpamProtectionPage from './pages/guild/SpamProtectionPage';
-import WordFiltersPage from './pages/guild/WordFiltersPage';
-import LinkProtectionPage from './pages/guild/LinkProtectionPage';
-import ReactionRolesPage from './pages/guild/ReactionRolesPage';
-import CustomCommandsPage from './pages/guild/CustomCommandsPage';
-import LevelingSettingsPage from './pages/guild/LevelingSettingsPage';
-import RoleRewardsPage from './pages/guild/RoleRewardsPage';
-import LeaderboardPage from './pages/guild/LeaderboardPage';
-import ScheduledMessagesPage from './pages/guild/ScheduledMessagesPage';
-import TicketsPage from './pages/guild/TicketsPage';
-import AdminPage from './pages/AdminPage';
+const WelcomeMessagesPage = lazy(() => import('./pages/guild/WelcomeMessagesPage'));
+const AutoRolesPage = lazy(() => import('./pages/guild/AutoRolesPage'));
+const BulkRolePage = lazy(() => import('./pages/guild/BulkRolePage'));
+const ModerationPage = lazy(() => import('./pages/guild/ModerationPage'));
+const WarningsPage = lazy(() => import('./pages/guild/WarningsPage'));
+const TempBansPage = lazy(() => import('./pages/guild/TempBansPage'));
+const AutoDeletePage = lazy(() => import('./pages/guild/AutoDeletePage'));
+const SpamProtectionPage = lazy(() => import('./pages/guild/SpamProtectionPage'));
+const WordFiltersPage = lazy(() => import('./pages/guild/WordFiltersPage'));
+const LinkProtectionPage = lazy(() => import('./pages/guild/LinkProtectionPage'));
+const ReactionRolesPage = lazy(() => import('./pages/guild/ReactionRolesPage'));
+const CustomCommandsPage = lazy(() => import('./pages/guild/CustomCommandsPage'));
+const LevelingSettingsPage = lazy(() => import('./pages/guild/LevelingSettingsPage'));
+const RoleRewardsPage = lazy(() => import('./pages/guild/RoleRewardsPage'));
+const LeaderboardPage = lazy(() => import('./pages/guild/LeaderboardPage'));
+const ScheduledMessagesPage = lazy(() => import('./pages/guild/ScheduledMessagesPage'));
+const TicketsPage = lazy(() => import('./pages/guild/TicketsPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
 
 // Configuration & sync features
-import BackupPage from './pages/guild/BackupPage';
-import SyncPage from './pages/guild/SyncPage';
+const BackupPage = lazy(() => import('./pages/guild/BackupPage'));
+const SyncPage = lazy(() => import('./pages/guild/SyncPage'));
 
 function App() {
   return (
