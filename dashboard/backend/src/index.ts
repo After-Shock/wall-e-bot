@@ -23,10 +23,16 @@ import statusRouter, { initStatus } from './routes/status.js';
 import { db } from './db/index.js';
 import { assertValidSessionSecret } from './utils/security.js';
 import { encryptToken } from './utils/crypto.js';
+import { startApiMetrics, stopApiMetrics } from './metrics/runtime.js';
+import { apiMetricsMiddleware, mountApiRoute } from './metrics/middleware.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const sessionSecret = assertValidSessionSecret(process.env.SESSION_SECRET);
+
+// Measurement ledger: start the bounded collector's 60s flush timer before any
+// traffic. PERF_METRICS_ENABLED=false makes this a no-op.
+startApiMetrics(redis);
 
 // Two proxies sit in front of this app, not one: Traefik terminates TLS and
 // appends the client to X-Forwarded-For, then the frontend nginx appends
@@ -40,6 +46,12 @@ const sessionSecret = assertValidSessionSecret(process.env.SESSION_SECRET);
 // makes this spoof-resistant: a client-supplied XFF entry lands to the left of
 // the addresses the proxies append, so it can never become req.ip.
 app.set('trust proxy', 2);
+
+// Measurement ledger: the first middleware — times every request with
+// hrtime, labels routes from Express mount/route templates only, and counts
+// response bytes as they leave the wire. Registered before Helmet, session,
+// and all routes so nothing it measures can bypass it.
+app.use(apiMetricsMiddleware);
 
 // Redis session store
 const RedisStore = connectRedis(session);
@@ -117,17 +129,19 @@ passport.deserializeUser((user: any, done) => {
   done(null, user);
 });
 
-// Routes
-app.use('/auth', authRouter);
-app.use('/api/guilds', guildsRouter);
-app.use('/api/users', usersRouter);
-app.use('/api/bot', botRouter);
-app.use('/api/admin', adminRouter);
-app.use('/api/guilds/:guildId/custom-commands', customCommandsRouter);
-app.use('/api/guilds/:guildId/command-groups', commandGroupsRouter);
-app.use('/api/guilds/:guildId/dashboard-roles', dashboardRolesRouter);
-app.use('/api/guilds/:guildId/auto-delete', autoDeleteRouter);
-app.use('/api/guilds/:guildId/bulk-role', bulkRoleRouter);
+// Routes. mountApiRoute registers the router exactly like app.use(path,
+// router) and additionally snapshots each route template at mount time so
+// telemetry labels carry the full mount prefix, never a raw URL or ID.
+mountApiRoute(app, '/auth', authRouter);
+mountApiRoute(app, '/api/guilds', guildsRouter);
+mountApiRoute(app, '/api/users', usersRouter);
+mountApiRoute(app, '/api/bot', botRouter);
+mountApiRoute(app, '/api/admin', adminRouter);
+mountApiRoute(app, '/api/guilds/:guildId/custom-commands', customCommandsRouter);
+mountApiRoute(app, '/api/guilds/:guildId/command-groups', commandGroupsRouter);
+mountApiRoute(app, '/api/guilds/:guildId/dashboard-roles', dashboardRolesRouter);
+mountApiRoute(app, '/api/guilds/:guildId/auto-delete', autoDeleteRouter);
+mountApiRoute(app, '/api/guilds/:guildId/bulk-role', bulkRoleRouter);
 
 // Health checks.
 //
@@ -138,9 +152,9 @@ app.use('/api/guilds/:guildId/bulk-role', bulkRoleRouter);
 //   /health/ready  readiness — Postgres and Redis actually answer (503 if not)
 initHealthCheck(db, redis);
 initStatus(db, redis);
-app.use('/health', healthRouter);
+mountApiRoute(app, '/health', healthRouter);
 // /health/status — operational judgement for uptime-kuma; see routes/status.ts
-app.use('/health', statusRouter);
+mountApiRoute(app, '/health', statusRouter);
 
 // Error handling
 app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -171,6 +185,9 @@ async function shutdown(signal: string): Promise<void> {
   try {
     // Stop accepting connections, then let in-flight requests finish.
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    // Measurement ledger: clear the flush timer and push one final batch
+    // before the datastores it writes to go away.
+    await stopApiMetrics();
     await db.end();
     await redis.quit();
     clearTimeout(force);
