@@ -1,5 +1,6 @@
 import { Redis } from 'ioredis';
 import { logger } from '../utils/logger.js';
+import { instrumentRedis } from '../utils/instrumentRedis.js';
 import type { GuildConfig } from '@wall-e/shared';
 
 /**
@@ -40,6 +41,9 @@ export class CacheService {
       // must not start connecting in the background while startup races it.
       lazyConnect: true,
     }) as RedisWithScripts;
+    // Measurement ledger: wrap sendCommand right after construction so every
+    // cache operation is timed. Measurement-only; command semantics are untouched.
+    instrumentRedis(this.redis);
     this.redis.defineCommand('incrWithTtl', { numberOfKeys: 1, lua: INCR_WITH_TTL });
 
     this.redis.on('connect', () => {

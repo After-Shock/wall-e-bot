@@ -28,6 +28,7 @@ import { AutoModService } from '../services/AutoModService.js';
 import { SchedulerService } from '../services/SchedulerService.js';
 import { TemplateService } from '../services/TemplateService.js';
 import { logger } from '../utils/logger.js';
+import { startBotMetrics, stopBotMetrics } from '../utils/perfMetrics.js';
 
 // ES Module compatibility - get __dirname equivalent
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -167,7 +168,13 @@ export class WallEClient extends Client {
     
     this.cache = new CacheService();
     await this.cache.connect();
-    
+
+    // Measurement ledger: start after Redis is connected and before handlers
+    // load. Aggregates in memory and flushes one Redis EVAL every 60 seconds;
+    // a no-op when PERF_METRICS_ENABLED=false. Measurement-only — no control
+    // flow or behavior changes.
+    startBotMetrics(this.cache.redisClient, this.rest, this.ws);
+
     // Step 3: Initialize internal services (order matters - some depend on db/cache)
     this.leveling = new LevelingService(this);
     this.moderation = new ModerationService(this);
@@ -291,8 +298,9 @@ export class WallEClient extends Client {
    * 1. Set bot presence to indicate shutdown
    * 2. Stop timers and await the critical scheduler tick
    * 3. Destroy Discord connection
-   * 4. Close Redis connection
-   * 5. Close database connection pool
+   * 4. Flush measurement ledger metrics to Redis
+   * 5. Close Redis connection
+   * 6. Close database connection pool
    */
   async shutdown(): Promise<void> {
     logger.info('🔄 Shutting down services...');
@@ -323,7 +331,14 @@ export class WallEClient extends Client {
       logger.warn('Error destroying Discord client:', error);
     }
 
-    // Step 4: Close Redis connection
+    // Step 4: Flush the measurement ledger while Redis is still available.
+    try {
+      await stopBotMetrics();
+    } catch (error) {
+      logger.warn('Error flushing metrics:', error);
+    }
+
+    // Step 5: Close Redis connection
     if (this.cache) {
       logger.info('  → Closing Redis connection...');
       try {
@@ -333,7 +348,7 @@ export class WallEClient extends Client {
       }
     }
 
-    // Step 5: Close database connection pool
+    // Step 6: Close database connection pool
     if (this.db) {
       logger.info('  → Closing database connections...');
       try {

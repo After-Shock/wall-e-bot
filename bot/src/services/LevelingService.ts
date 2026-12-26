@@ -2,6 +2,7 @@ import { Message, GuildMember, EmbedBuilder, TextChannel } from 'discord.js';
 import type { WallEClient } from '../structures/Client.js';
 import { COLORS, XP_PER_MESSAGE, XP_COOLDOWN, randomInt, calculateXpForNextLevel } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
+import { measureBotStage } from '../utils/perfMetrics.js';
 
 export class LevelingService {
   constructor(private client: WallEClient) {}
@@ -9,7 +10,10 @@ export class LevelingService {
   async handleMessage(message: Message): Promise<void> {
     if (!message.guild || message.author.bot) return;
 
-    const guildConfig = await this.getGuildConfig(message.guild.id);
+    // Measurement ledger: leveling stage latency. Measurement-only — control
+    // flow, return values, and error propagation are unchanged.
+    const guild = message.guild;
+    const guildConfig = await measureBotStage('leveling.config', () => this.getGuildConfig(guild.id));
     const levelingConfig = guildConfig?.leveling;
     if (!levelingConfig?.enabled) return;
 
@@ -25,10 +29,12 @@ export class LevelingService {
     if (hasIgnoredRole) return;
 
     // Check XP cooldown
-    const canGain = await this.client.cache.canGainXp(
-      message.guild.id, 
-      message.author.id, 
-      levelingConfig.xpCooldown || XP_COOLDOWN,
+    const canGain = await measureBotStage('leveling.cooldown', () =>
+      this.client.cache.canGainXp(
+        guild.id,
+        message.author.id,
+        levelingConfig.xpCooldown || XP_COOLDOWN,
+      ),
     );
     
     if (!canGain) return;
@@ -48,11 +54,16 @@ export class LevelingService {
     }
 
     // Add XP
-    const previousLevel = (await this.client.db.getMember(message.guild.id, message.author.id))?.level ?? 0;
-    const result = await this.client.db.addXp(message.guild.id, message.author.id, xp);
+    const { previousLevel, result } = await measureBotStage('leveling.xp', async () => {
+      const previous = (await this.client.db.getMember(guild.id, message.author.id))?.level ?? 0;
+      const added = await this.client.db.addXp(guild.id, message.author.id, xp);
+      return { previousLevel: previous, result: added };
+    });
 
     if (result.leveledUp) {
-      await this.handleLevelUp(message, member, previousLevel, result.newLevel, levelingConfig);
+      await measureBotStage('leveling.levelup', () =>
+        this.handleLevelUp(message, member, previousLevel, result.newLevel, levelingConfig),
+      );
     }
   }
 

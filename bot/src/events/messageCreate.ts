@@ -6,6 +6,7 @@ import { CUSTOM_COMMAND_MENTIONS, sendLong } from '../utils/sendLong.js';
 import { parseCembed } from '../utils/parseCembed.js';
 import { isGuildAllowed } from '../utils/whitelist.js';
 import { escalationFor } from '../utils/replyEscalation.js';
+import { measureBotStage } from '../utils/perfMetrics.js';
 
 /** Seconds to cache a guild's custom command list (dashboard/bot edits apply within this window). */
 const CUSTOM_COMMANDS_CACHE_TTL = 60;
@@ -349,37 +350,51 @@ export default {
   name: Events.MessageCreate,
   once: false,
   async execute(client: WallEClient, message: Message) {
-    if (message.author.bot) return;
+    // Measurement ledger: total per-message latency. measureBotStage uses
+    // try/finally, so early returns and errors are recorded too. Measurement-
+    // only — control flow, rejections, and logging are unchanged.
+    await measureBotStage('message.total', async () => {
+      if (message.author.bot) return;
 
-    // Whitelist check (Redis-cached — no longer a DB query per message)
-    if (message.guild && !(await isGuildAllowed(client, message.guild.id, message.author.id))) {
-      return;
-    }
+      const guild = message.guild;
 
-    try {
-      // Run automod first - if it triggers, don't process further
-      const automodTriggered = await client.automod.handleMessage(message);
-      if (automodTriggered) return;
-
-      // Leveling is non-critical: its failures must not block custom commands below.
-      await client.leveling.handleMessage(message).catch(error =>
-        logger.error(`Leveling failed (guild ${message.guildId} msg ${message.id}):`, error));
-
-      // Handle custom commands (guild only)
-      if (message.guild && message.channel.isTextBased() && 'send' in message.channel) {
-        await handleCustomCommands(client, message);
+      // Whitelist check (Redis-cached — no longer a DB query per message)
+      if (guild) {
+        const allowed = await measureBotStage('message.whitelist', () =>
+          isGuildAllowed(client, guild.id, message.author.id));
+        if (!allowed) return;
       }
-    } catch (error) {
-      logger.error(`Error in messageCreate handler (guild ${message.guildId} channel ${message.channelId} msg ${message.id}):`, error);
-    }
 
-    if (message.guild) {
-      // Update ticket last_activity (fire-and-forget)
-      client.db.pool.query(
-        `UPDATE tickets SET last_activity = NOW(), warned_inactive = FALSE
-         WHERE channel_id = $1 AND guild_id = $2 AND status IN ('open','claimed')`,
-        [message.channel.id, message.guild.id],
-      ).catch((e) => logger.debug('ticket activity update failed:', e));
-    }
+      try {
+        // Run automod first - if it triggers, don't process further
+        const automodTriggered = await measureBotStage('message.automod', () =>
+          client.automod.handleMessage(message));
+        if (automodTriggered) return;
+
+        // Leveling is non-critical: its failures must not block custom commands below.
+        await measureBotStage('message.leveling', () =>
+          client.leveling.handleMessage(message)).catch(error =>
+            logger.error(`Leveling failed (guild ${message.guildId} msg ${message.id}):`, error));
+
+        // Handle custom commands (guild only)
+        if (message.guild && message.channel.isTextBased() && 'send' in message.channel) {
+          await measureBotStage('message.commands', () => handleCustomCommands(client, message));
+        }
+      } catch (error) {
+        logger.error(`Error in messageCreate handler (guild ${message.guildId} channel ${message.channelId} msg ${message.id}):`, error);
+      }
+
+      if (guild) {
+        // Update ticket last_activity (fire-and-forget): the stage records the
+        // dispatch count, not a fake completion latency — the query is not awaited.
+        await measureBotStage('message.ticket', async () => {
+          client.db.pool.query(
+            `UPDATE tickets SET last_activity = NOW(), warned_inactive = FALSE
+             WHERE channel_id = $1 AND guild_id = $2 AND status IN ('open','claimed')`,
+            [message.channel.id, guild.id],
+          ).catch((e) => logger.debug('ticket activity update failed:', e));
+        });
+      }
+    });
   },
 };
