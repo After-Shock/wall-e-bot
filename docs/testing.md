@@ -25,6 +25,31 @@ The configured workspace lint command currently exercises only `bot`, because th
 
 The production audit is a visible CI policy check. Treat a failure as an outstanding dependency finding; do not disable or weaken the policy to make CI green.
 
+The root `npm test` runs the script tests (`npm run test:scripts`) before the workspace suites. The CI test job invokes workspace tests directly, so it also has an explicit `Run script tests` step.
+
+## Performance and measurement verification
+
+- **Script tests** — `npm run test:scripts` runs `node --test scripts/*.test.mjs`. These cover the pure parsers and CLI argument handling of `scripts/perf-net-snapshot.mjs` (interface-counter parsing, snapshot diffing, allowlist enforcement).
+- **Matcher benchmark** — `npm run perf:matcher` runs a deterministic matcher-stage microbenchmark (fixed seed, exactly 205 rules, checksummed corpus, warmup, hit and miss cases). It imports the real matcher from `bot/src/utils/wordFilterRephrase.ts` and compares it against a clearly labeled benchmark-only precompiled hypothesis. Self-checks (rule count, differential equivalence, hit/miss corpus integrity) must pass, and every reported time must be finite and positive or the script exits 1. It is a regression gate for the matcher stage only — never quote its ratio as an end-to-end speedup.
+- **Gateway compression image probe** — verify inside the actual bot image, not just locally:
+
+  ```bash
+  docker build -f docker/Dockerfile.bot -t wall-e-bot:measurement-test .
+  docker run --rm --entrypoint node wall-e-bot:measurement-test /app/bot/scripts/probe-gateway-compression.mjs
+  ```
+
+  Expected output is exactly `{"compression":"zlib-stream"}` with exit 0. A JSON error object with nonzero exit means zlib-sync is missing or unloadable in the image; do not weaken the optional dependency to make this pass. CI runs the same probe in the Docker job against `wall-e-bot:test`. Locally, `npm run probe:gateway-compression -w bot` runs the same script against the workspace tree.
+- **Short-soak verification** — container wire deltas are captured with `scripts/perf-net-snapshot.mjs` (allowlisted compose containers only, explicit `--output`, exclusive create, UTC timestamp and git SHA recorded):
+
+  ```bash
+  npm run perf:net-snapshot -- --output measurements/<label>-before.json
+  # ...run the workload window...
+  npm run perf:net-snapshot -- --output measurements/<label>-after.json
+  npm run perf:net-snapshot -- --diff measurements/<label>-before.json measurements/<label>-after.json
+  ```
+
+  The diff refuses mismatched container sets and nondecreasing counters, so a container restart can never masquerade as a delta. Query the hourly measurement hashes with the commands in [docs/measurement/wire-ledger.md](measurement/wire-ledger.md). Short soaks are useful only as preliminary checks; acceptance requires seven representative days per the ledger's window rules.
+
 ## Local Compose environment
 
 Copy `.env.example` to `.env` and supply the required Discord credentials, `SESSION_SECRET`, and the 64-character hexadecimal `TOKEN_ENCRYPTION_KEY`. Then start the development stack:

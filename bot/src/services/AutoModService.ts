@@ -2,6 +2,7 @@ import { Message, GuildMember, TextChannel, EmbedBuilder, PermissionFlagsBits } 
 import type { WallEClient } from '../structures/Client.js';
 import { COLORS, normalizeHostname, type AutoModConfig } from '@wall-e/shared';
 import { logger } from '../utils/logger.js';
+import { measureBotStage } from '../utils/perfMetrics.js';
 import { pickWordFilterTip } from '../utils/wordFilterTips.js';
 import {
   findAllBlockedWords,
@@ -21,7 +22,11 @@ export class AutoModService {
     if (!message.guild || message.author.bot) return false;
     if (!message.member) return false;
 
-    const config = await this.getAutoModConfig(message.guild.id);
+    // Measurement ledger: per-stage automod latency; outcome=edit marks the edit
+    // path. Measurement-only — control flow and return values are unchanged.
+    const editOutcome = isEdit ? 'edit' : undefined;
+    const guild = message.guild;
+    const config = await measureBotStage('automod.config', () => this.getAutoModConfig(guild.id), editOutcome);
     // No master switch check: the dashboard never exposes automod.enabled, so each
     // filter's own `enabled` flag is the only gate.
     if (!config) return false;
@@ -37,9 +42,9 @@ export class AutoModService {
     if (config.exemptStaff && message.member.permissions.has(PermissionFlagsBits.ManageMessages)) return false;
 
     // A message receives at most one action. Order is spam, words, links.
-    if (!isEdit && await this.checkSpam(message, config)) return true;
-    if (await this.checkWordFilter(message, config)) return true;
-    return this.checkLinkFilter(message, config);
+    if (!isEdit && await measureBotStage('automod.spam', () => this.checkSpam(message, config), editOutcome)) return true;
+    if (await measureBotStage('automod.words', () => this.checkWordFilter(message, config), editOutcome)) return true;
+    return measureBotStage('automod.links', () => this.checkLinkFilter(message, config), editOutcome);
   }
 
   private async checkSpam(message: Message, config: AutoModConfig): Promise<boolean> {

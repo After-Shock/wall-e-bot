@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { logger } from '../utils/logger.js';
+import { instrumentPgPool } from '../metrics/instrumentPg.js';
 
 const { Pool } = pg;
 
@@ -15,6 +16,9 @@ export const db = new Pool({
   // occupying a pool slot until someone notices.
   statement_timeout: 10_000,
 });
+
+// Measurement ledger: wrap each client's query once, via the pool connect hook.
+instrumentPgPool(db);
 
 db.on('connect', () => {
   logger.info('Connected to PostgreSQL');

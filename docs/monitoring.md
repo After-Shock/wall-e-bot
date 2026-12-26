@@ -88,14 +88,43 @@ monitor 6 go down, then removing it and watching it recover. That key is the
 least invasive lever: no Discord side effects, no database rows, one `DEL` to
 undo.
 
+## Bounded application measurement
+
+The bot and backend emit a privacy-safe, aggregate-only measurement stream
+(request rates, latency histograms, per-operation datastore counters, REST
+counts) for the wire/runtime optimization program. This section previously said
+these were deliberately omitted because nothing would read them; that is no
+longer true, and the replacement is deliberately bounded rather than open-ended:
+
+- **Bounded window.** Measurements land in hourly Redis hashes
+  `perf:v1:bot:YYYYMMDDHH` and `perf:v1:api:YYYYMMDDHH` with an **eight-day
+  TTL** (`METRIC_WINDOW_TTL_SECONDS`). Nothing is retained past the window;
+  durable conclusions live in
+  [docs/measurement/wire-ledger.md](measurement/wire-ledger.md), which must be
+  filled from live queries before expiry.
+- **Kill switch.** `PERF_METRICS_ENABLED=false` makes every measurement call a
+  no-op in both bot and backend; responses stay byte-identical. Set it and
+  restart to disable measurement entirely.
+- **Retention.** Eight days of hourly aggregates, then automatic expiry. There
+  is no long-term metrics store on this host and none is planned.
+- **Privacy rules.** Only allowlisted label keys (`stage`, `method`, `route`,
+  `status`, `operation`, `lane`, `outcome`) and allowlisted metric names are
+  accepted; the boundary structurally rejects anything that could carry a raw
+  Discord ID, URL, query string, token, or payload fragment, and never stores
+  or emits request/response content. Datastore byte counts are sampled
+  estimates; API and REST byte counts are exact pre-encryption payload sizes.
+- **Removal review.** After the final program report, instrumentation that
+  collects no decision-useful signal is removed; low-cardinality operational
+  metrics may be retained. Review what is measured, and why, at every program
+  milestone.
+
 ## What is deliberately not measured
 
 The `failed_jobs` table is retained as historical migration data, but the
 removed queue no longer writes it, so old rows are not a live health signal.
 
-Request rates, latency histograms, and per-command counters are also omitted;
-nothing would read them. The checks above exist because each one corresponds
-to a failure that actually happened and was silent at the time:
+The checks above exist because each one corresponds to a failure that actually
+happened and was silent at the time:
 
 - a scheduled task retrying forever against a deleted channel
 - temp bans marked lifted without being lifted

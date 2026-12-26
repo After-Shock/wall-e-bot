@@ -81,6 +81,9 @@ jobs:
           NODE_ENV: test
         run: npm test --workspaces --if-present
 
+      - name: Run script tests
+        run: npm run test:scripts
+
   security:
     name: Security Audit
     runs-on: ubuntu-latest
@@ -154,9 +157,13 @@ jobs:
           context: .
           file: ./docker/Dockerfile.bot
           push: false
+          load: true
           tags: wall-e-bot:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Probe gateway compression in built image
+        run: docker run --rm --entrypoint node wall-e-bot:test /app/bot/scripts/probe-gateway-compression.mjs
 
       - name: Build backend image
         uses: docker/build-push-action@v5

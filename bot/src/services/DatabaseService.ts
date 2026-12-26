@@ -9,6 +9,7 @@
 
 import pg from 'pg';
 import { logger } from '../utils/logger.js';
+import { instrumentPgPool } from '../utils/instrumentPg.js';
 import type { GuildConfig, GuildMember } from '@wall-e/shared';
 
 const { Pool } = pg;
@@ -56,6 +57,11 @@ export class DatabaseService {
     this._pool.on('error', (err) => {
       logger.error('Unexpected database pool error:', err);
     });
+
+    // Measurement ledger: attach the connect hook before the first query so
+    // every pooled client's query is timed. Measurement-only; query behavior
+    // and results are untouched.
+    instrumentPgPool(this._pool);
 
     // Verify connection with simple query
     await this._pool.query('SELECT NOW()');
