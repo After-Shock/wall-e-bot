@@ -381,7 +381,7 @@ test('sanitizers collapse unsafe input to fixed safe labels', () => {
   assert.equal(sanitizeRouteTemplate(''), 'unknown');
 });
 
-test('operations recorded while the flush EVAL is in flight are suppressed', async () => {
+test('operations recorded while the flush EVAL is pending are preserved and flush on the next stop', async () => {
   await withEnv(true, async () => {
     let release: (() => void) | null = null;
     let gated = false;
@@ -402,9 +402,13 @@ test('operations recorded while the flush EVAL is in flight are suppressed', asy
       const timer = intervals.timers[0];
       recordApiOperation('redis', 'ping');
       timer.fn();
-      assert.equal(calls.length, 1, 'the first flush EVAL must be in flight');
+      assert.equal(calls.length, 1, 'the first flush EVAL must be pending');
+      // A pending or offline-queued EVAL must never disable datastore
+      // telemetry: records made while the EVAL is in flight are preserved,
+      // exactly mirroring the bot flush semantics.
       recordApiOperation('redis', 'set');
       recordApiOperation('postgres', 'select');
+      observeDatastoreOperation('postgres', 'select', 4);
       // `release` is assigned inside the gate closure, so control-flow typing
       // still sees the initializer's `null`; re-read it through a widened
       // local (the cast defeats that narrowing) before asserting and calling.
@@ -412,23 +416,30 @@ test('operations recorded while the flush EVAL is in flight are suppressed', asy
       assert.ok(unblock, 'the gated flush EVAL must have opened its release hook');
       unblock?.();
       await settle();
-      recordApiOperation('redis', 'get');
-      timer.fn();
-      await settle();
-      assert.equal(calls.length, 2);
+      await stopApiMetrics();
+      assert.equal(calls.length, 2, 'the next stop must flush exactly one more EVAL');
       const batch1 = parseBatch(calls[0]);
       assert.ok(findAggregate(batch1, 'datastore.op|lane=redis&operation=ping'));
+      assert.equal(
+        findAggregate(batch1, 'datastore.op|lane=redis&operation=set'),
+        undefined,
+        'the first EVAL carried only the batch drained before it started',
+      );
       const batch2 = parseBatch(calls[1]);
-      assert.ok(findAggregate(batch2, 'datastore.op|lane=redis&operation=get'));
-      assert.equal(
-        findAggregate(batch2, 'datastore.op|lane=redis&operation=set'),
-        undefined,
-        'records made during the flush EVAL must be suppressed',
+      const set = findAggregate(batch2, 'datastore.op|lane=redis&operation=set');
+      assert.ok(set, 'redis ops recorded during the pending EVAL must survive');
+      assert.equal(set.count, 1);
+      const select = findAggregate(batch2, 'datastore.op|lane=postgres&operation=select');
+      assert.ok(select, 'postgres ops recorded during the pending EVAL must survive');
+      assert.equal(select.count, 1);
+      const latency = findAggregate(
+        batch2,
+        'datastore.latency|lane=postgres&operation=select',
       );
-      assert.equal(
-        findAggregate(batch2, 'datastore.op|lane=postgres&operation=select'),
-        undefined,
-      );
+      assert.ok(latency, 'latency observed during the pending EVAL must survive');
+      assert.equal(latency.count, 1);
+      assert.equal(latency.totalMs, 4);
+      assert.equal(latency.buckets[2], 1, '4ms falls in the <=5ms bucket');
     } finally {
       intervals.restore();
     }

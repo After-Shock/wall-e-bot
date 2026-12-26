@@ -30,10 +30,6 @@ const OPERATION_FALLBACK = 'other';
 let collector: FixedMeasurementCollector | null = null;
 let flushRedis: Redis | null = null;
 let flushTimer: NodeJS.Timeout | null = null;
-// Depth of in-flight flush EVALs: while a flush is in flight its own
-// datastore operations (the flush EVAL itself) are suppressed so the
-// telemetry never becomes self-referential.
-let flushDepth = 0;
 
 export function isApiMetricsEnabled(): boolean {
   return process.env.PERF_METRICS_ENABLED !== 'false';
@@ -155,9 +151,6 @@ export function recordApiOperation(
   if (lane !== 'redis' && lane !== 'postgres') {
     return;
   }
-  if (flushDepth > 0) {
-    return;
-  }
   const labels: Record<string, string> = { lane, operation: sanitizeOperation(operation) };
   withCollector((target) => {
     target.increment('datastore.op', labels);
@@ -173,9 +166,6 @@ export function observeDatastoreOperation(
   milliseconds: number,
 ): void {
   if (lane !== 'redis' && lane !== 'postgres') {
-    return;
-  }
-  if (flushDepth > 0) {
     return;
   }
   const labels: Record<string, string> = { lane, operation: sanitizeOperation(operation) };
@@ -263,14 +253,11 @@ async function flushApiMetrics(): Promise<void> {
   if (batch.length === 0) {
     return;
   }
-  flushDepth += 1;
   try {
     const flush = buildRedisFlush('api', new Date(), batch);
     await redis.eval(flush.script, 1, flush.key, flush.args[0], flush.args[1]);
   } catch {
     // Drop a failed batch rather than buffering without bound.
-  } finally {
-    flushDepth -= 1;
   }
 }
 
