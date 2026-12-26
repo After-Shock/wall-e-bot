@@ -52,6 +52,13 @@ const DEFAULT_MAX_SERIES = 256;
 const DEFAULT_SAMPLE_EVERY = 100;
 const DROPPED_SERIES_KEY = '__dropped__';
 const BUCKET_COUNT = LATENCY_BUCKETS_MS.length + 1;
+// A single observation longer than one day is a stuck timer, not a latency.
+const MAX_OBSERVED_DURATION_MS = 24 * 60 * 60 * 1000;
+// Accumulators must stay integers-safe so drained values flush losslessly.
+const MAX_ACCUMULATED_VALUE = Number.MAX_SAFE_INTEGER;
+// One default-budget drain (maxSeries) plus the __dropped__ series is the
+// largest batch a single collector can produce.
+const MAX_FLUSH_BATCH = DEFAULT_MAX_SERIES + 1;
 
 // C0 and C1 control characters plus DEL: never legitimate in a label. Checked
 // with charCodeAt rather than a regex literal so the no-control-regex lint
@@ -73,6 +80,44 @@ const LONG_DIGIT_RUN_PATTERN = /\d{17,}/;
 // Metric names are dotted identifiers; the pattern excludes separators,
 // control characters, "?", ":", and slashes by construction.
 const METRIC_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*$/;
+// The characters that give a series key its grammar (name|key=value&key=value).
+// A label value containing any of them could split into, or collide with, a
+// different series, so they are rejected at the value boundary.
+const SERIES_KEY_SEPARATOR_PATTERN = /[&|=]/;
+
+/**
+ * Validate one label value. Shared by the recording boundary
+ * (assertSafeMetricLabel) and the flush boundary series-key parser, so a value
+ * that is safe to record is also safe to re-parse from a flushed key.
+ *
+ * Throws without ever echoing the rejected value into the error message.
+ */
+function assertSafeLabelValue(key: string, value: string): void {
+  if (typeof value !== 'string') {
+    throw new TypeError('metric label value must be a string');
+  }
+  if (value.length === 0) {
+    throw new RangeError(`metric label "${key}" value must not be empty`);
+  }
+  if (containsControlCharacter(value)) {
+    throw new RangeError(`metric label "${key}" value contains control characters`);
+  }
+  if (value.length > MAX_LABEL_VALUE_LENGTH) {
+    throw new RangeError(`metric label "${key}" value exceeds ${MAX_LABEL_VALUE_LENGTH} characters`);
+  }
+  if (SERIES_KEY_SEPARATOR_PATTERN.test(value)) {
+    throw new RangeError(`metric label "${key}" value contains a series key separator`);
+  }
+  if (value.includes('?')) {
+    throw new RangeError(`metric label "${key}" value contains a query string`);
+  }
+  if (URL_SHAPED_PATTERN.test(value)) {
+    throw new RangeError(`metric label "${key}" value is URL-shaped`);
+  }
+  if (LONG_DIGIT_RUN_PATTERN.test(value)) {
+    throw new RangeError(`metric label "${key}" value contains a long digit run`);
+  }
+}
 
 /**
  * Validate one label key/value pair against the privacy allowlist.
@@ -87,27 +132,7 @@ export function assertSafeMetricLabel(key: string, value: string): void {
   if (!ALLOWED_LABEL_KEYS.has(key)) {
     throw new TypeError('metric label key is not in the approved allowlist');
   }
-  if (typeof value !== 'string') {
-    throw new TypeError('metric label value must be a string');
-  }
-  if (value.length === 0) {
-    throw new RangeError(`metric label "${key}" value must not be empty`);
-  }
-  if (containsControlCharacter(value)) {
-    throw new RangeError(`metric label "${key}" value contains control characters`);
-  }
-  if (value.length > MAX_LABEL_VALUE_LENGTH) {
-    throw new RangeError(`metric label "${key}" value exceeds ${MAX_LABEL_VALUE_LENGTH} characters`);
-  }
-  if (value.includes('?')) {
-    throw new RangeError(`metric label "${key}" value contains a query string`);
-  }
-  if (URL_SHAPED_PATTERN.test(value)) {
-    throw new RangeError(`metric label "${key}" value is URL-shaped`);
-  }
-  if (LONG_DIGIT_RUN_PATTERN.test(value)) {
-    throw new RangeError(`metric label "${key}" value contains a long digit run`);
-  }
+  assertSafeLabelValue(key, value);
 }
 
 function assertSafeMetricName(name: string): void {
@@ -124,7 +149,11 @@ function assertSafeMetricName(name: string): void {
   }
 }
 
-function assertNonNegativeFiniteNumber(value: number, field: string): void {
+function assertNonNegativeFiniteNumber(
+  value: number,
+  field: string,
+  max: number = MAX_ACCUMULATED_VALUE,
+): void {
   if (typeof value !== 'number') {
     throw new TypeError(`${field} must be a number`);
   }
@@ -133,6 +162,21 @@ function assertNonNegativeFiniteNumber(value: number, field: string): void {
   }
   if (value < 0) {
     throw new RangeError(`${field} must not be negative`);
+  }
+  if (value > max) {
+    throw new RangeError(`${field} must not exceed ${max}`);
+  }
+}
+
+/**
+ * Guard one accumulator update. Callers compute the candidate total, pass it
+ * here, and only then write it back, so a rejected addition never leaves a
+ * partially mutated series behind. A freshly created series (all-zero state)
+ * can never trip this guard because every input is already capped.
+ */
+function assertAccumulatedValue(total: number, field: string): void {
+  if (total > MAX_ACCUMULATED_VALUE) {
+    throw new RangeError(`${field} accumulation must not exceed ${MAX_ACCUMULATED_VALUE}`);
   }
 }
 
@@ -187,7 +231,10 @@ interface SeriesState {
  * The series map is bounded by `maxSeries`; overflow never retains the
  * rejected labels and instead increments one internal dropped-series counter,
  * which surfaces in `drain()` under the fixed key `__dropped__`. Invalid names,
- * labels, numbers, and durations throw and leave aggregates untouched.
+ * labels, numbers, and durations throw and leave aggregates untouched. Durations
+ * are capped at one day and every accumulator at Number.MAX_SAFE_INTEGER; each
+ * update is computed and guarded before it is written, so a rejected addition
+ * never partially mutates a series.
  */
 export class FixedMeasurementCollector {
   private readonly series = new Map<string, SeriesState>();
@@ -214,7 +261,9 @@ export class FixedMeasurementCollector {
     assertNonNegativeFiniteNumber(by, 'increment amount');
     const state = this.ensureSeries(key);
     if (state !== null) {
-      state.count += by;
+      const count = state.count + by;
+      assertAccumulatedValue(count, 'increment amount');
+      state.count = count;
     }
   }
 
@@ -230,24 +279,35 @@ export class FixedMeasurementCollector {
     if (state === null) {
       return;
     }
-    state.bytes += bytes;
-    if (sampled) {
-      state.sampledBytes += bytes;
-      state.samples += 1;
-    }
+    const nextBytes = state.bytes + bytes;
+    const nextSampledBytes = sampled ? state.sampledBytes + bytes : state.sampledBytes;
+    const nextSamples = sampled ? state.samples + 1 : state.samples;
+    assertAccumulatedValue(nextBytes, 'bytes');
+    assertAccumulatedValue(nextSampledBytes, 'sampled bytes');
+    assertAccumulatedValue(nextSamples, 'samples');
+    state.bytes = nextBytes;
+    state.sampledBytes = nextSampledBytes;
+    state.samples = nextSamples;
   }
 
   /** Record one latency observation in milliseconds. */
   observe(name: string, labels: Record<string, string>, milliseconds: number): void {
     const key = buildSeriesKey(name, labels);
-    assertNonNegativeFiniteNumber(milliseconds, 'milliseconds');
+    assertNonNegativeFiniteNumber(milliseconds, 'milliseconds', MAX_OBSERVED_DURATION_MS);
     const state = this.ensureSeries(key);
     if (state === null) {
       return;
     }
-    state.count += 1;
-    state.totalMs += milliseconds;
-    state.buckets[bucketIndexFor(milliseconds)] += 1;
+    const index = bucketIndexFor(milliseconds);
+    const count = state.count + 1;
+    const totalMs = state.totalMs + milliseconds;
+    const bucket = state.buckets[index] + 1;
+    assertAccumulatedValue(count, 'count');
+    assertAccumulatedValue(totalMs, 'total milliseconds');
+    assertAccumulatedValue(bucket, 'bucket counts');
+    state.count = count;
+    state.totalMs = totalMs;
+    state.buckets[index] = bucket;
   }
 
   /** Return every aggregate sorted by key, then clear all collector state. */
@@ -325,29 +385,55 @@ export function shouldSample(sequence: number, every: number = DEFAULT_SAMPLE_EV
   return sequence % every === 0;
 }
 
-// One EVAL per flush: HINCRBYFLOAT every numeric field of every series into
-// the hourly hash, then refresh the eight-day TTL. KEYS[1] is the hash key,
-// ARGV[1] the TTL in seconds, ARGV[2] the JSON-encoded batch.
+// One EVAL per flush: HINCRBYFLOAT every non-zero numeric field of every
+// series into the hourly hash, then refresh the eight-day TTL. Zero-valued
+// fields and buckets are skipped so idle series never create Redis fields.
+// KEYS[1] is the hash key, ARGV[1] the TTL in seconds, ARGV[2] the JSON-encoded
+// batch.
 const REDIS_FLUSH_SCRIPT = `local key = KEYS[1]
 local ttl = tonumber(ARGV[1])
 local batch = cjson.decode(ARGV[2])
 local flushed = 0
 for i = 1, #batch do
   local s = batch[i]
-  redis.call('HINCRBYFLOAT', key, s.key .. ':count', s.count)
-  redis.call('HINCRBYFLOAT', key, s.key .. ':bytes', s.bytes)
-  redis.call('HINCRBYFLOAT', key, s.key .. ':sampled_bytes', s.sampledBytes)
-  redis.call('HINCRBYFLOAT', key, s.key .. ':samples', s.samples)
-  redis.call('HINCRBYFLOAT', key, s.key .. ':total_ms', s.totalMs)
+  if s.count ~= 0 then
+    redis.call('HINCRBYFLOAT', key, s.key .. ':count', s.count)
+  end
+  if s.bytes ~= 0 then
+    redis.call('HINCRBYFLOAT', key, s.key .. ':bytes', s.bytes)
+  end
+  if s.sampledBytes ~= 0 then
+    redis.call('HINCRBYFLOAT', key, s.key .. ':sampled_bytes', s.sampledBytes)
+  end
+  if s.samples ~= 0 then
+    redis.call('HINCRBYFLOAT', key, s.key .. ':samples', s.samples)
+  end
+  if s.totalMs ~= 0 then
+    redis.call('HINCRBYFLOAT', key, s.key .. ':total_ms', s.totalMs)
+  end
   for j = 0, #s.buckets - 1 do
-    redis.call('HINCRBYFLOAT', key, s.key .. ':bucket:' .. j, s.buckets[j + 1])
+    if s.buckets[j + 1] ~= 0 then
+      redis.call('HINCRBYFLOAT', key, s.key .. ':bucket:' .. j, s.buckets[j + 1])
+    end
   end
   flushed = flushed + 1
 end
 redis.call('EXPIRE', key, ttl)
 return flushed`;
 
-function assertSafeSeriesKey(key: string): void {
+/**
+ * Parse and validate a series key at the flush boundary.
+ *
+ * Keys reaching Redis come from drain() or from a hand-crafted aggregate, so
+ * this re-derives the grammar the collector enforces instead of trusting the
+ * string: the key must be the fixed __dropped__ series, or a valid metric
+ * name, optionally followed by a canonical label section whose keys are
+ * allowlisted, unambiguous (no duplicate keys), and whose values pass the same
+ * checks as the recording boundary. The former whole-string control-character,
+ * query-string, URL-shape, and long-digit-run checks are subsumed by that
+ * parse. Throws without echoing a rejected key into the error message.
+ */
+function assertSafeFlushSeriesKey(key: string): void {
   if (typeof key !== 'string') {
     throw new TypeError('series key must be a string');
   }
@@ -357,22 +443,40 @@ function assertSafeSeriesKey(key: string): void {
   if (key.length > MAX_SERIES_KEY_LENGTH) {
     throw new RangeError('series key exceeds the length cap');
   }
-  if (containsControlCharacter(key)) {
-    throw new RangeError('series key contains control characters');
+  if (key === DROPPED_SERIES_KEY) {
+    return;
   }
-  if (key.includes('?')) {
-    throw new RangeError('series key contains a query string');
+  const separator = key.indexOf('|');
+  if (separator === -1) {
+    assertSafeMetricName(key);
+    return;
   }
-  if (URL_SHAPED_PATTERN.test(key)) {
-    throw new RangeError('series key is URL-shaped');
+  assertSafeMetricName(key.slice(0, separator));
+  const labelSection = key.slice(separator + 1);
+  if (labelSection.length === 0) {
+    throw new RangeError('series key label section is malformed');
   }
-  if (LONG_DIGIT_RUN_PATTERN.test(key)) {
-    throw new RangeError('series key contains a long digit run');
+  const seenLabelKeys = new Set<string>();
+  for (const pair of labelSection.split('&')) {
+    const assignment = pair.indexOf('=');
+    if (assignment === -1) {
+      throw new RangeError('series key label pair is malformed');
+    }
+    const labelKey = pair.slice(0, assignment);
+    const value = pair.slice(assignment + 1);
+    if (!ALLOWED_LABEL_KEYS.has(labelKey)) {
+      throw new RangeError('series key label key is not in the approved allowlist');
+    }
+    if (seenLabelKeys.has(labelKey)) {
+      throw new RangeError('series key carries a duplicate label key');
+    }
+    assertSafeLabelValue(labelKey, value);
+    seenLabelKeys.add(labelKey);
   }
 }
 
 function assertSafeAggregateForFlush(aggregate: MeasurementAggregate): void {
-  assertSafeSeriesKey(aggregate.key);
+  assertSafeFlushSeriesKey(aggregate.key);
   const numericFields: Array<[string, number]> = [
     ['count', aggregate.count],
     ['bytes', aggregate.bytes],
@@ -381,29 +485,16 @@ function assertSafeAggregateForFlush(aggregate: MeasurementAggregate): void {
     ['totalMs', aggregate.totalMs],
   ];
   for (const [field, value] of numericFields) {
-    if (typeof value !== 'number') {
-      throw new TypeError(`aggregate ${field} must be a number`);
-    }
-    if (!Number.isFinite(value)) {
-      throw new RangeError(`aggregate ${field} must be finite`);
-    }
-    if (value < 0) {
-      throw new RangeError(`aggregate ${field} must not be negative`);
-    }
+    assertNonNegativeFiniteNumber(value, `aggregate ${field}`);
   }
   if (!Array.isArray(aggregate.buckets)) {
     throw new TypeError('aggregate buckets must be an array');
   }
+  if (aggregate.buckets.length !== BUCKET_COUNT) {
+    throw new RangeError(`aggregate buckets must have exactly ${BUCKET_COUNT} entries`);
+  }
   for (const count of aggregate.buckets) {
-    if (typeof count !== 'number') {
-      throw new TypeError('aggregate bucket counts must be numbers');
-    }
-    if (!Number.isFinite(count)) {
-      throw new RangeError('aggregate bucket counts must be finite');
-    }
-    if (count < 0) {
-      throw new RangeError('aggregate bucket counts must not be negative');
-    }
+    assertNonNegativeFiniteNumber(count, 'aggregate bucket counts');
   }
 }
 
@@ -411,9 +502,10 @@ function assertSafeAggregateForFlush(aggregate: MeasurementAggregate): void {
  * Encode one bounded Redis flush batch: the hourly UTC hash key, a single Lua
  * script, and two string arguments (TTL seconds, JSON payload).
  *
- * The payload is re-validated at this boundary and serialized field-by-field,
- * so hand-crafted aggregates can smuggle neither raw IDs nor extra properties
- * into Redis.
+ * The payload is re-validated at this boundary — series keys are re-parsed
+ * against the collector grammar and buckets must be exactly the fixed ladder —
+ * and serialized field-by-field, so hand-crafted aggregates can smuggle neither
+ * raw IDs, malformed keys, nor extra properties into Redis.
  */
 export function buildRedisFlush(
   component: MetricComponent,
@@ -431,6 +523,9 @@ export function buildRedisFlush(
   }
   if (!Array.isArray(batch)) {
     throw new TypeError('batch must be an array');
+  }
+  if (batch.length > MAX_FLUSH_BATCH) {
+    throw new RangeError(`batch must not exceed ${MAX_FLUSH_BATCH} aggregates`);
   }
 
   const year = String(at.getUTCFullYear()).padStart(4, '0');

@@ -453,3 +453,195 @@ describe('buildRedisFlush', () => {
     ).toThrow(RangeError);
   });
 });
+
+describe('measurement boundary hardening', () => {
+  const at = new Date(Date.UTC(2026, 11, 26, 5, 30, 45));
+
+  const aggregate = (key: string, overrides: Partial<MeasurementAggregate> = {}): MeasurementAggregate => ({
+    key,
+    count: 1,
+    bytes: 0,
+    sampledBytes: 0,
+    samples: 0,
+    totalMs: 0,
+    buckets: EMPTY_BUCKETS(),
+    ...overrides,
+  });
+
+  describe('label value separators', () => {
+    it('rejects &, |, = in label values so series keys cannot collide', () => {
+      expect(() => assertSafeMetricLabel('stage', 'total|method=GET')).toThrow(RangeError);
+      expect(() => assertSafeMetricLabel('stage', 'total&method=POST')).toThrow(RangeError);
+      expect(() => assertSafeMetricLabel('route', '/a=b')).toThrow(RangeError);
+      expect(() => assertSafeMetricLabel('route', '/a|b')).toThrow(RangeError);
+      expect(() => assertSafeMetricLabel('route', '/a&b')).toThrow(RangeError);
+    });
+
+    it('refuses records whose labels would smuggle canonical key separators', () => {
+      const collector = new FixedMeasurementCollector('bot');
+      collector.increment('api.request', { method: 'GET', route: '/health', status: '2xx' });
+      expect(() => collector.increment('api.request', { stage: 'GET|route=/health&status=2xx' })).toThrow(RangeError);
+      expect(() => collector.increment('api.request', { stage: 'x=y' })).toThrow(RangeError);
+      const drained = collector.drain();
+      expect(drained).toHaveLength(1);
+      expect(drained[0].key).toBe('api.request|method=GET&route=/health&status=2xx');
+    });
+  });
+
+  describe('flush batch shape', () => {
+    it('requires flush aggregates to carry exactly 14 buckets', () => {
+      expect(() =>
+        buildRedisFlush('bot', at, [aggregate('message.total', { buckets: EMPTY_BUCKETS().slice(0, 13) })]),
+      ).toThrow(RangeError);
+      expect(() =>
+        buildRedisFlush('bot', at, [aggregate('message.total', { buckets: [...EMPTY_BUCKETS(), 0] })]),
+      ).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('message.total', { buckets: [] })])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('message.total')])).not.toThrow();
+    });
+
+    it('rejects batches larger than the default series budget plus the dropped series', () => {
+      const makeBatch = (size: number): MeasurementAggregate[] =>
+        Array.from({ length: size }, (_, i) => aggregate(`series.${i}`));
+      expect(() => buildRedisFlush('bot', at, makeBatch(257))).not.toThrow();
+      expect(() => buildRedisFlush('bot', at, makeBatch(258))).toThrow(RangeError);
+    });
+  });
+
+  describe('numeric caps', () => {
+    it('caps observed durations at 86_400_000 ms', () => {
+      const collector = new FixedMeasurementCollector('bot');
+      collector.observe('message.stage', { stage: 'total' }, 86_400_000);
+      expect(() => collector.observe('message.stage', { stage: 'total' }, 86_400_001)).toThrow(RangeError);
+      const [entry] = collector.drain();
+      expect(entry.count).toBe(1);
+      expect(entry.totalMs).toBe(86_400_000);
+    });
+
+    it('caps byte and increment amounts at Number.MAX_SAFE_INTEGER', () => {
+      const collector = new FixedMeasurementCollector('bot');
+      collector.addBytes('datastore.op', { lane: 'redis' }, Number.MAX_SAFE_INTEGER);
+      collector.increment('message.total', { stage: 'total' }, Number.MAX_SAFE_INTEGER);
+      expect(() =>
+        collector.addBytes('datastore.op', { lane: 'redis' }, Number.MAX_SAFE_INTEGER + 1),
+      ).toThrow(RangeError);
+      expect(() =>
+        collector.increment('message.total', { stage: 'total' }, Number.MAX_SAFE_INTEGER + 1),
+      ).toThrow(RangeError);
+      const drained = collector.drain();
+      expect(drained).toHaveLength(2);
+      expect(drained[0].bytes).toBe(Number.MAX_SAFE_INTEGER);
+      expect(drained[1].count).toBe(Number.MAX_SAFE_INTEGER);
+    });
+
+    it('refuses accumulation overflow without partial mutation and keeps prior state flushable', () => {
+      const collector = new FixedMeasurementCollector('bot');
+      collector.addBytes('datastore.op', { lane: 'redis' }, Number.MAX_SAFE_INTEGER);
+      collector.observe('datastore.op', { lane: 'redis' }, 1);
+      collector.increment('counter', {}, Number.MAX_SAFE_INTEGER);
+
+      expect(() => collector.addBytes('datastore.op', { lane: 'redis' }, 1)).toThrow(RangeError);
+      expect(() => collector.addBytes('datastore.op', { lane: 'redis' }, 1, true)).toThrow(RangeError);
+      expect(() => collector.increment('counter', {}, 1)).toThrow(RangeError);
+
+      const drained = collector.drain();
+      expect(drained).toHaveLength(2);
+      const bytes = drained.find((entry) => entry.key === 'datastore.op|lane=redis');
+      const counter = drained.find((entry) => entry.key === 'counter');
+      expect(bytes).toEqual({
+        key: 'datastore.op|lane=redis',
+        count: 1,
+        bytes: Number.MAX_SAFE_INTEGER,
+        sampledBytes: 0,
+        samples: 0,
+        totalMs: 1,
+        buckets: [1, ...EMPTY_BUCKETS().slice(1)],
+      });
+      expect(counter?.count).toBe(Number.MAX_SAFE_INTEGER);
+      expect(counter?.buckets).toEqual(EMPTY_BUCKETS());
+      // The untouched prior state still encodes a valid flush.
+      expect(() => buildRedisFlush('bot', at, drained)).not.toThrow();
+    });
+  });
+
+  describe('flush boundary series keys', () => {
+    it('accepts canonical keys produced by the collector', () => {
+      expect(() => buildRedisFlush('bot', at, [aggregate('message.total')])).not.toThrow();
+      expect(() =>
+        buildRedisFlush('bot', at, [aggregate('api.request|method=GET&route=/health&status=2xx')]),
+      ).not.toThrow();
+    });
+
+    it('rejects hand-crafted keys that are not valid metric names', () => {
+      expect(() => buildRedisFlush('bot', at, [aggregate('bad name')])).toThrow(TypeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a.123456789012345678')])).toThrow(TypeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a'.repeat(161))])).toThrow(TypeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a'.repeat(2049))])).toThrow(RangeError);
+    });
+
+    it('rejects malformed or non-allowlisted label sections at the flush boundary', () => {
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|stage')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|stage=ok|lane=redis')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|guildId=ok')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|stage=ok&stage=dup')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|stage=')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate('a|stage=a=b')])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate(`a|stage=${'x'.repeat(161)}`)])).toThrow(RangeError);
+      expect(() => buildRedisFlush('bot', at, [aggregate(`a|stage=${'1'.repeat(17)}`)])).toThrow(RangeError);
+    });
+  });
+
+  describe('Lua flush script', () => {
+    it('skips zero-valued numeric fields and zero buckets', () => {
+      const flush = buildRedisFlush('bot', at, []);
+      expect(flush.script).toContain('s.count ~= 0');
+      expect(flush.script).toContain('s.bytes ~= 0');
+      expect(flush.script).toContain('s.sampledBytes ~= 0');
+      expect(flush.script).toContain('s.samples ~= 0');
+      expect(flush.script).toContain('s.totalMs ~= 0');
+      expect(flush.script).toContain('s.buckets[j + 1] ~= 0');
+    });
+  });
+
+  describe('payload sanitization', () => {
+    it('strips extra and getter properties from flushed aggregates', () => {
+      let getterInvoked = false;
+      const crafty = {
+        key: 'message.total|stage=total',
+        count: 1,
+        bytes: 0,
+        sampledBytes: 0,
+        samples: 0,
+        totalMs: 0,
+        buckets: EMPTY_BUCKETS(),
+        rawPayload: 'secret-payload',
+        get userId(): string {
+          getterInvoked = true;
+          return '123456789012345678';
+        },
+      };
+      const flush = buildRedisFlush('bot', at, [crafty]);
+      expect(getterInvoked).toBe(false);
+      expect(flush.args[1]).not.toContain('secret-payload');
+      expect(flush.args[1]).not.toContain('123456789012345678');
+      expect(Object.keys(JSON.parse(flush.args[1])[0]).sort()).toEqual(
+        ['buckets', 'bytes', 'count', 'key', 'sampledBytes', 'samples', 'totalMs'].sort(),
+      );
+    });
+
+    it('flushes the fixed __dropped__ series', () => {
+      const collector = new FixedMeasurementCollector('api', { maxSeries: 1 });
+      collector.increment('api.request', { method: 'GET' });
+      collector.increment('api.request', { method: 'POST' });
+      collector.increment('api.request', { method: 'PUT' });
+      const drained = collector.drain();
+      expect(drained.map((entry) => entry.key)).toEqual(['__dropped__', 'api.request|method=GET']);
+      const flush = buildRedisFlush('api', at, drained);
+      const payload = JSON.parse(flush.args[1]) as Array<{ key: string; count: number }>;
+      expect(payload).toContainEqual(expect.objectContaining({ key: '__dropped__', count: 2 }));
+      expect(() => buildRedisFlush('bot', at, [aggregate('__dropped__', { count: 3 })])).not.toThrow();
+    });
+  });
+});
