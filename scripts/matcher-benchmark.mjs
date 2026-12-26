@@ -195,12 +195,11 @@ const MEASURED_PASSES = 7;
 
 function timePass(match, messages) {
   const started = process.hrtime.bigint();
-  let hits = 0;
   for (const message of messages) {
-    if (match(message).firstRule !== null) hits += 1;
+    match(message);
   }
   const elapsedNs = Number(process.hrtime.bigint() - started);
-  return { elapsedNs, hits };
+  return { elapsedNs };
 }
 
 function medianNs(passes) {

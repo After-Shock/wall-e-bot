@@ -208,6 +208,10 @@ test('refuses unknown containers, unknown flags, and duplicates', () => {
     () => parseCliArgs(['--output', '/tmp/snapshot.json', 'wall-e-bot', 'wall-e-bot']),
     /duplicate/i,
   );
+  assert.throws(
+    () => parseCliArgs(['--output', '/tmp/one.json', '--output=/tmp/two.json']),
+    /--output was already supplied/,
+  );
 });
 
 test('supports diff mode reading two existing snapshot files', () => {

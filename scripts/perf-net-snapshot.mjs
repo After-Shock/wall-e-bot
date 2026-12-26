@@ -23,6 +23,7 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  unlinkSync,
   writeSync,
 } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -164,11 +165,6 @@ export function diffSnapshots(before, after) {
       txBytes: afterEntry.txBytes - beforeEntry.txBytes,
     };
   }
-  for (const name of afterCounters.keys()) {
-    if (!beforeCounters.has(name)) {
-      throw new Error(`container ${name} is missing from the before snapshot`);
-    }
-  }
   return { containers: deltas };
 }
 
@@ -232,12 +228,18 @@ export function parseCliArgs(argv) {
       continue;
     }
     if (arg === '--output') {
+      if (outputPath !== null) {
+        throw new Error('--output was already supplied');
+      }
       const { value, nextIndex } = parseOutputValue(argv, index, '--output');
       outputPath = value;
       index = nextIndex;
       continue;
     }
     if (arg.startsWith('--output=')) {
+      if (outputPath !== null) {
+        throw new Error('--output was already supplied');
+      }
       const { value } = parseOutputValue(argv, index, '--output');
       outputPath = value;
       continue;
@@ -348,8 +350,22 @@ function writeSnapshotExclusively(outputPath, snapshot) {
   }
   try {
     writeSync(fd, payload);
-  } finally {
     closeSync(fd);
+    fd = undefined;
+  } catch (error) {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Preserve the original write/close failure.
+      }
+    }
+    try {
+      unlinkSync(outputPath);
+    } catch {
+      // Best effort: remove only the file this invocation created.
+    }
+    throw new Error(`could not write snapshot file ${outputPath}: ${errorMessage(error)}`);
   }
 }
 
