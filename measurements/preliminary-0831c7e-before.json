@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "capturedAtUtc": "2026-12-26T16:34:15.018Z",
+  "gitSha": "0831c7e44231637c41aa162bfd257e64c9e56977",
+  "containers": {
+    "wall-e-bot": {
+      "rxBytes": 122500,
+      "txBytes": 19422
+    },
+    "wall-e-backend": {
+      "rxBytes": 12440,
+      "txBytes": 8230
+    },
+    "wall-e-frontend": {
+      "rxBytes": 4446,
+      "txBytes": 4819
+    },
+    "wall-e-postgres": {
+      "rxBytes": 132761792,
+      "txBytes": 224106913
+    },
+    "wall-e-redis": {
+      "rxBytes": 110351185,
+      "txBytes": 116482588
+    }
+  }
+}
