@@ -266,3 +266,66 @@ Copy this block per window; fill every field or write `not measured`:
 - Gateway compression state: <active/inactive>; staging comparison: <link/none>
 - Result: <improved / regressed / neutral> vs <target>, with normalized-value evidence
 ```
+
+## Window preliminary-0831c7e — PRELIMINARY
+
+This 69.513-second smoke window verifies that the deployed measurement path is
+operational. It is **not** the frozen baseline, does not satisfy the seven-day
+acceptance window, and makes no improvement or 50% wire-reduction claim.
+
+- Baseline/deployed commit: `0831c7e44231637c41aa162bfd257e64c9e56977`
+- Topology: `racknerd-big`, production Compose, bot/backend/frontend recreated;
+  existing Postgres and Redis containers retained
+- Start (UTC): `2026-12-26T16:34:15.018Z`
+- End (UTC): `2026-12-26T16:35:24.531Z`
+- Workload: 25 local `GET /health`, 25 local `GET /health/ready`, and
+  25 local frontend `GET /` requests, plus three incidental live API requests
+  recorded during the window (53 API requests total)
+- Cache warmth: warm datastores; newly restarted bot and API processes
+- Gateway compression: active; the deployed image probe returned
+  `{"compression":"zlib-stream"}`
+- Snapshots:
+  `measurements/preliminary-0831c7e-before.json` and
+  `measurements/preliminary-0831c7e-after.json`
+
+### Raw deltas
+
+| Container | RX bytes | TX bytes | Normalization |
+|---|---:|---:|---|
+| wall-e-bot | 4,743 | 8,839 | No message normalization; no controlled messages |
+| wall-e-backend | 36,130 | 90,287 | 681.7 RX / 1,703.5 TX bytes per recorded API request (53) |
+| wall-e-frontend | 14,233 | 31,579 | 569.3 RX / 1,263.2 TX bytes per controlled frontend request (25) |
+| wall-e-postgres | 9,664 | 8,857 | Cross-check only |
+| wall-e-redis | 13,328 | 3,093 | Cross-check only |
+
+### Application attribution and residuals
+
+- API `api.request` fields recorded 5,966 exact pre-encryption payload bytes.
+  Against the backend container's 126,417 total interface bytes, that is 4.72%
+  direct API-payload attribution and a **95.28% preliminary residual**. The
+  residual includes HTTP/TCP framing, request headers, health-check datastore
+  traffic, Redis/Postgres protocol traffic, and sampled rather than exact
+  datastore attribution. This short synthetic window is unsuitable for the
+  ≥95% acceptance test.
+- Frontend nginx served 25 controlled 623-byte HTML bodies (15,575 bytes),
+  34.00% of the frontend container's 45,812 interface bytes. The **66.00%
+  preliminary residual** includes request/response headers, TCP framing, and
+  connection effects. Static asset classes were not exercised.
+- Bot, Postgres, and Redis attribution percentages were not computed: the
+  window had no controlled Discord message workload and is too short for the
+  first/every-100 datastore samples to be representative.
+
+### Runtime verification
+
+- Redis created both `perf:v1:api:2026122616` and
+  `perf:v1:bot:2026122616`; observed TTLs were 691,169 and 691,170 seconds,
+  respectively (approximately eight days).
+- API route-template counts included `/health` = 25 and `/health/ready` = 26;
+  no raw request path or Discord ID appeared in the keys inspected.
+- Bot datastore fields used only fixed lane/operation labels such as
+  `postgres/select`, `postgres/insert`, `redis/client`, and `redis/setex`.
+- p50/p95/p99: not reported; one minute of synthetic traffic is not a useful
+  latency distribution.
+- Operational result: deployment healthy (backend readiness green, frontend
+  HTTP 200, bot connected and serving four guilds). Performance result:
+  **not measured**; collect seven representative days for acceptance.
