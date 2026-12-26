@@ -45,3 +45,4 @@ docker/data/
 # Misc
 *.pem
 *.key
+/.worktrees/
